@@ -52,19 +52,45 @@ class OllamaBackend:
         self.host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
         if not self.host.startswith("http"):
             self.host = "http://" + self.host
+        # Learned on the fly for models that think before answering.
+        self.think_off = False  # send think=false on every call
+        self.min_tokens = 0  # model does not accept think=false, so give it more room instead
 
     def complete(self, prompt: str, *, system: str = "", max_tokens: int = 1024) -> str:
+        url = f"{self.host}/api/chat"
         messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
             "stream": False,
-            "options": {"num_predict": max_tokens},
+            "options": {"num_predict": max(max_tokens, self.min_tokens)},
         }
         if role_of(system) in JSON_ROLES:
             payload["format"] = "json"
-        data = _post_json(f"{self.host}/api/chat", payload)
-        return _THINK.sub("", data.get("message", {}).get("content", "")).strip()
+        if self.think_off:
+            payload["think"] = False
+        text = self._text(_post_json(url, payload))
+        if text:
+            return text
+        # Reasoning models can spend the whole token budget thinking and say
+        # nothing. Try again without thinking and with more room.
+        retry = dict(payload, think=False, options={"num_predict": max(max_tokens * 4, 1024)})
+        try:
+            text = self._text(_post_json(url, retry))
+            if text:
+                self.think_off = True
+        except RuntimeError as e:
+            if "think" not in str(e).lower():
+                raise
+            retry.pop("think")
+            text = self._text(_post_json(url, retry))
+            if text:
+                self.min_tokens = retry["options"]["num_predict"]
+        return text
+
+    @staticmethod
+    def _text(data: dict) -> str:
+        return _THINK.sub("", (data.get("message") or {}).get("content") or "").strip()
 
 
 class OpenAICompatibleBackend:

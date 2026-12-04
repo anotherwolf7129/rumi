@@ -80,3 +80,63 @@ def test_clear_error_when_server_is_not_running():
     b = OllamaBackend(host="http://127.0.0.1:9")
     with pytest.raises(RuntimeError, match="Is the model server running"):
         b.complete("hi", system="[role:predict]")
+
+
+# ---- reasoning models that think too long -------------------------------
+
+def _serve(respond):
+    """Start a fake Ollama whose reply is respond(body) -> (status, dict)."""
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append(body)
+            status, out = respond(body)
+            data = json.dumps(out).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+
+    httpd = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, f"http://127.0.0.1:{httpd.server_port}", seen
+
+
+def test_empty_reply_retries_without_thinking_and_remembers():
+    def respond(body):
+        if body.get("think") is False:
+            return 200, {"message": {"content": "They will say thanks."}}
+        return 200, {"message": {"content": "", "thinking": "hmm " * 50}}
+
+    httpd, url, seen = _serve(respond)
+    try:
+        b = OllamaBackend(host=url)
+        assert b.complete("hi", system="[role:predict]", max_tokens=120) == "They will say thanks."
+        assert b.think_off and seen[1]["options"]["num_predict"] >= 1024
+        b.complete("again", system="[role:predict]")
+        assert seen[2]["think"] is False and len(seen) == 3  # no wasted first try
+    finally:
+        httpd.shutdown()
+
+
+def test_models_that_reject_think_get_a_bigger_budget():
+    def respond(body):
+        if "think" in body:
+            return 400, {"error": "model does not support thinking"}
+        if body["options"]["num_predict"] < 1024:
+            return 200, {"message": {"content": ""}}
+        return 200, {"message": {"content": "ok"}}
+
+    httpd, url, seen = _serve(respond)
+    try:
+        b = OllamaBackend(host=url)
+        assert b.complete("hi", system="[role:predict]", max_tokens=120) == "ok"
+        assert not b.think_off and b.min_tokens >= 1024
+    finally:
+        httpd.shutdown()
