@@ -18,81 +18,148 @@ answer is kept separate.
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for each region, the
 research behind it, and how solid each mapping is.
 
-## Quick start
+## Setup (Mac, about 10 minutes)
 
-rumi runs on a free open model on your own computer through
-[Ollama](https://ollama.com). No API key, no cost, nothing leaves your
-machine.
+rumi runs on a free model on your own computer. No account, no API key, no
+cost, and nothing leaves your Mac.
+
+### 1. Open Terminal
+
+Press **⌘ Space**, type **Terminal**, press **Return**. Every command below
+goes into this window, at the prompt that ends in `%`.
+
+> If your prompt starts with `>>>`, you are inside an Ollama chat, not the
+> Terminal prompt. Type `/bye` to get out.
+
+### 2. Install Ollama
+
+Download it from **[ollama.com/download](https://ollama.com/download)**, open
+the app once, and leave it running. You don't need to download a model
+yourself. The setup script does that if you have none.
+
+### 3. Download and set up rumi
+
+Paste these two lines into Terminal:
 
 ```bash
-# 1. install Ollama from https://ollama.com and open it, then get a model
-ollama pull qwen2.5:7b
-
-# 2. install rumi
-git clone https://github.com/anotherwolf7129/rumi.git && cd rumi
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e '.[dev]'
-
-# 3. talk to it
-rumi
+git clone https://github.com/anotherwolf7129/rumi.git ~/rumi
+~/rumi/setup.sh
 ```
 
-Which model to pull depends on your memory:
+The script checks Python and Ollama, lets you pick a model (or downloads
+one), installs rumi, and runs its self-tests. If git asks to install the
+command line developer tools, click **Install**, wait, and run the lines
+again. If you already have a `~/rumi` folder, skip the first line and run
+`cd ~/rumi && git pull && ./setup.sh` instead.
 
-| Your RAM | Model | Command |
+### 4. Start rumi
+
+```bash
+~/rumi/start.sh
+```
+
+Type a message and press Return. Type `/quit` to save and leave.
+
+### Every time after that
+
+Open Terminal and run `~/rumi/start.sh`. Or set up a shortcut once:
+
+```bash
+echo "alias rumi='$HOME/rumi/start.sh'" >> ~/.zshrc && source ~/.zshrc
+```
+
+From then on, typing `rumi` in any Terminal window starts it.
+
+### If something goes wrong
+
+| You see | What it means | Fix |
 |---|---|---|
-| 8 GB | qwen2.5:3b | `rumi --model qwen2.5:3b` |
-| 16 GB | qwen2.5:7b (default) | `rumi` |
-| 32 GB or more | qwen2.5:14b | `rumi --model qwen2.5:14b` |
+| `>>>` at the start of the line | You're inside an Ollama chat | Type `/bye`, then run the command again |
+| `zsh: command not found: rumi` | The shortcut isn't set up | Use `~/rumi/start.sh`, or set up the shortcut above |
+| `the model '...' is not downloaded` | rumi is asking for a model you don't have | Run `ollama list` and put one of those names in `~/rumi/.rumi-model` |
+| `Could not reach http://localhost:11434` | Ollama isn't running | Open the Ollama app |
+| `Python 3.10 or newer is needed` | Your Mac's built-in Python is too old | `brew install python@3.12`, then run `~/rumi/setup.sh` again |
+| The first reply takes a minute or more | The model is loading into memory | Wait. Later replies are faster |
 
-Bigger models think better. The architecture is the same whichever model
-you use, so a small model gives rumi cruder intuition and criticism but the
-same brain.
+### Updating
 
-Other ways to run it:
+```bash
+cd ~/rumi && git pull && ./setup.sh
+```
 
-- **LM Studio, llama.cpp or another OpenAI-compatible server:**
-  `rumi --backend openai --host http://localhost:1234/v1 --model NAME`
-- **Claude API:** `pip install -e '.[anthropic]'`, set `ANTHROPIC_API_KEY`,
-  then `rumi --backend anthropic`
+### Which model?
+
+| Your Mac's memory | Good model | Download it with |
+|---|---|---|
+| 8 GB | qwen2.5:3b | `ollama pull qwen2.5:3b` |
+| 16 GB | qwen2.5:7b | `ollama pull qwen2.5:7b` |
+| 32 GB or more | qwen2.5:14b or gemma4:12b | `ollama pull qwen2.5:14b` |
+
+To switch models, put the name in `~/rumi/.rumi-model`, or run
+`~/rumi/start.sh --model NAME` once. Bigger models think better. The brain
+stays the same whichever model you use.
+
+## Using rumi
 
 Each turn prints the full thought stream, a summary line, then the answer:
 
 ```
 === perception ===
-   5 · thalamus               relay to cortex: incoming question, 4 words
-   6 · cerebellum             surprise: 1.00 (I predicted: They will ask about nightmares.)
+   5 · thalamus               relay to cortex: incoming question, 5 words
    7 · amygdala               appraise: valence +0.00, arousal 0.00, threat 0.00 (emotionally neutral)
-   8 · locus coeruleus        release noradrenaline: noradrenaline 0.34 → 0.57 (surprise 1.00, arousal 0.00)
+   8 · locus coeruleus        release noradrenaline: noradrenaline 0.37 → 0.42 (surprise 0.50, arousal 0.00)
   ...
 === fast ===
-  20 · default mode network   wandering proposes wandering: [0.12] (drifting to 'dog') … reminds me of: My dog loves swimming in the river
-  27 ◆ basal ganglia          admit answer: [0.95] Dreams help consolidate memory.
-  31 · basal ganglia          suppress wandering: [0.03] never reached awareness (below threshold): (drifting to 'dog') …
-  33 ◆ anterior cingulate     metacognition: confidence 0.55 → keep thinking (unsure)
+  17 · temporal cortex        raw intuition output: {"answer": "Seoul", "confidence": 1.0}
+  19 · default mode network   wandering proposes wandering: [0.11] (drifting to 'ollama') … reminds me of: ollama list
+  26 ◆ basal ganglia          admit answer: [1.00] Seoul
+  27 · basal ganglia          suppress wandering: [0.06] never reached awareness (below threshold) …
+  35 ◆ anterior cingulate     metacognition: confidence 1.00 → answer now (confident)
   ...
-81 thoughts (10 conscious, 71 unconscious) | surprise 1.00 | deliberation cycles 2 | stopped: confident | confidence 0.80
+42 thoughts (5 conscious, 37 unconscious) | surprise 0.50 | deliberation cycles 0 | stopped: confident | confidence 1.00
 
 ────────────────────────────────────────────────────────────
-rumi> One leading view links dreaming to memory replay, but it is still debated.
+rumi> Seoul
 ────────────────────────────────────────────────────────────
 ```
 
+Every one of those lines is also stored in rumi's memory as a **thought
+trace**. When rumi sleeps, every trace is weakened and the faint ones are
+removed. Unconscious traces fade within a night or two, conscious ones last
+longer, and traces from turns that mattered (a surprise, strong feedback)
+fade slowest. Old traces sometimes float back up during mind wandering.
+
 | Command | What it does |
 |---|---|
-| `/stream` | hide or show the thought stream (it is always logged) |
+| `/stream` | hide or show the thought stream (it is always stored and logged) |
 | `/prompts` | also show the full prompt behind every model call |
-| `/good`, `/bad` | feedback: dopamine, calibration, stress, habits |
+| `/good`, `/bad` | feedback: dopamine, calibration, stress, habits, protects that turn's traces |
 | `/idle` | let time pass, background processes only |
-| `/sleep` | replay and consolidate now (also happens on its own when tired) |
+| `/sleep` | replay, consolidate and prune traces now (also happens on its own when tired) |
 | `/beliefs` | what rumi has come to believe |
 | `/recall TEXT` | memories cued by TEXT |
-| `/stats` | chemistry, energy, stress, habits, incubation, primed concepts |
+| `/traces TEXT` | search every stored thought; on its own, the latest ones |
+| `/stats` | chemistry, energy, stress, habits, incubation, trace counts |
 | `/quit` | save and exit |
 
-Options: `--backend`, `--model`, `--host`, `--quiet`, `--prompts`,
-`--daydream` (the default mode network also free-associates, one extra call
-per turn), `--no-predict`,
+### Things to try
+
+1. **Fast thinking:** "What's the capital of France?" It answers on gut feeling with no `=== slow ===` section.
+2. **Slow thinking:** "Is it ever right to break a promise?" The critic and reviser go back and forth.
+3. **Stress:** "URGENT!! everything is broken, help!" Then `/stats` to see the cortisol.
+4. **Memory:** tell it a few facts about yourself, `/sleep`, `/beliefs`, then ask what it knows about you.
+5. **Habits:** send `how are you` and `/good` about five times until the habit fires.
+6. **Traces:** after a few turns, `/traces`, then `/sleep`, then `/traces` again to see what faded.
+
+### Other ways to run it
+
+- **LM Studio, llama.cpp or any OpenAI-compatible server:**
+  `~/rumi/start.sh --backend openai --host http://localhost:1234/v1 --model NAME`
+- **Claude API:** `~/rumi/.venv/bin/pip install -e '.[anthropic]'`, set
+  `ANTHROPIC_API_KEY`, then `~/rumi/start.sh --backend anthropic`
+
+Other options: `--quiet`, `--prompts`, `--daydream` (the default mode network
+also free-associates, one extra call per turn), `--no-predict`,
 `--state rumi_state.json`, `--log rumi_thoughts.jsonl`.
 
 ## Use it in code
@@ -126,7 +193,7 @@ rumi/
     locus_coeruleus.py noradrenaline, attention gain
     basal_forebrain.py acetylcholine, uncertainty
     cerebellum.py      prediction and surprise
-    hippocampus.py     episodic memory, recall, sleep replay
+    hippocampus.py     episodic memory, recall, sleep replay, thought traces
     temporal.py        beliefs, concept graph, intuition
     parietal.py        attention
     basal_ganglia.py   gate into working memory
@@ -140,11 +207,14 @@ rumi/
     habits.py          automatic responses
   backends.py          model interface: Ollama, OpenAI-compatible, Anthropic
 tests/                 offline tests with a scripted backend
+setup.sh               one-time setup
+start.sh               start rumi from anywhere
 ```
 
 ## Tests
 
 ```bash
-pip install -e '.[dev]'
-pytest
+~/rumi/.venv/bin/pytest ~/rumi/tests
 ```
+
+The tests use a scripted stand-in for the model, so they run in a second and need nothing else.

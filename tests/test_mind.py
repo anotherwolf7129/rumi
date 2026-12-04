@@ -332,3 +332,67 @@ def test_contractions_do_not_leave_stray_letters():
     from rumi.vectors import embed
     assert "s" not in embed("what's the capital of Korea")
     assert set(embed("what's the capital of Korea")) == {"capital", "korea"}
+
+
+# ---- thought traces -----------------------------------------------------
+
+def test_every_thought_of_a_turn_is_stored_as_a_trace():
+    b = make_backend(intuition_conf=0.95)
+    m = Mind(b)
+    r = m.step("my dog Bori loves the river")
+    assert m.traces.counts()["total"] == len(r.thoughts)
+    layers = {t.layer for t in m.traces.traces}
+    assert layers == {"conscious", "unconscious"}
+    assert any(t.kind == "raw intuition output" for t in m.traces.traces)
+    assert r.thoughts[-1].kind == "store traces"
+
+
+def test_sleep_prunes_unconscious_traces_faster_than_conscious():
+    b = make_backend(intuition_conf=0.95)
+    m = Mind(b)
+    for t in ["my dog Bori loves the river", "the weather is cold", "what should I cook?"]:
+        m.step(t)
+    before = m.traces.counts()
+    _, s = m.sleep()
+    after_one = m.traces.counts()
+    assert after_one["unconscious"] < before["unconscious"]
+    assert any(t.kind == "prune traces" for t in s.events)
+    # weakest unconscious traces (0.08) are gone after one night; conscious (0.4) survive
+    day_turns = {1, 2, 3}
+    left = [t for t in m.traces.traces if t.turn in day_turns]
+    assert all(t.layer == "conscious" or t.strength >= 0.05 for t in left)
+    assert any(t.layer == "conscious" for t in left)
+    for _ in range(20):
+        m.sleep()
+    day = [t for t in m.traces.traces if t.turn in day_turns and t.phase != "sleep"]
+    assert not day  # even protected daytime traces fade eventually (last night's sleep log stays until the next)
+
+
+def test_feedback_protects_a_turns_traces():
+    b = make_backend(intuition_conf=0.95)
+    m = Mind(b)
+    m.step("first turn")
+    m.step("second turn")
+    m.feedback(0.0)  # strong surprise on turn 2
+    for _ in range(3):
+        m.sleep()
+    c1 = sum(1 for t in m.traces.traces if t.turn == 1 and t.layer == "conscious")
+    c2 = sum(1 for t in m.traces.traces if t.turn == 2 and t.layer == "conscious")
+    assert c2 >= c1
+
+
+def test_traces_survive_save_and_load(tmp_path):
+    b = make_backend()
+    m = Mind(b)
+    m.step("remember this")
+    path = tmp_path / "s.json"
+    m.save(path)
+    assert Mind.load(path, b).traces.counts() == m.traces.counts()
+
+
+def test_old_traces_can_resurface_in_mind_wandering():
+    b = make_backend(intuition_conf=0.95)
+    m = Mind(b)
+    m.step("my dog Bori loves the river")
+    r = m.step("hello again")
+    assert any("(old " in t.content and t.region == "default mode network" for t in r.thoughts)

@@ -156,3 +156,145 @@ def replay(episodic: EpisodicMemory, semantic: SemanticMemory, graph: ConceptGra
         s.log("hippocampus", "forget", f"#{e.id} faded (salience {e.salience:.2f}) {e.text[:120]}")
         report.forgotten += 1
     return report
+
+
+# ---------------------------------------------------------------------------
+# Thought traces: every line of the thought stream, kept as memory.
+#
+# The brain leaves a trace of far more than it ever recalls. During sleep,
+# connections strengthened during the day are scaled back overall, so weak
+# traces disappear while strong ones survive (the synaptic homeostasis
+# hypothesis). rumi keeps every thought from every turn, conscious and
+# unconscious, and sleep scales all of them down and removes the faint ones.
+# Unconscious traces start weak and fade within a couple of nights. Conscious
+# ones start stronger and last longer. Traces from turns that mattered (a
+# surprise, strong feedback) are partly protected.
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Trace:
+    turn: int
+    seq: int
+    phase: str
+    layer: str
+    region: str
+    kind: str
+    content: str
+    strength: float
+
+
+def _initial_strength(layer: str, kind: str) -> float:
+    if layer == "conscious":
+        return 0.4
+    if kind.startswith("raw "):
+        return 0.2  # what a specialist actually produced
+    if kind.startswith(("suppress", "faded")):
+        return 0.1  # thoughts that lost the competition
+    return 0.08  # background bookkeeping, chemistry, attention weights
+
+
+@dataclass
+class TraceMemory:
+    traces: list[Trace] = field(default_factory=list)
+    importance: dict[str, float] = field(default_factory=dict)  # turn -> how much that turn mattered
+    capacity: int = 20000
+    floor: float = 0.05
+    conscious_keep: float = 0.75
+    unconscious_keep: float = 0.5
+
+    def store(self, events, turn: int, importance: float = 0.0) -> int:
+        for e in events:
+            self.traces.append(
+                Trace(turn, e.seq, e.phase, e.layer, e.region, e.kind, e.content[:2000], _initial_strength(e.layer, e.kind))
+            )
+        key = str(turn)
+        self.importance[key] = max(self.importance.get(key, 0.0), clip(importance))
+        if len(self.traces) > self.capacity:
+            self.traces.sort(key=lambda t: t.strength)
+            self.traces = sorted(self.traces[len(self.traces) - self.capacity :], key=lambda t: (t.turn, t.seq))
+        return len(events)
+
+    def mark(self, turn: int, importance: float) -> None:
+        key = str(turn)
+        self.importance[key] = min(1.0, self.importance.get(key, 0.0) + clip(importance))
+
+    def prune(self, s: Stream) -> dict:
+        """Sleep: scale every trace down, drop repeats and anything too faint."""
+        before = len(self.traces)
+        if not before:
+            s.log("hippocampus", "prune traces", "no thought traces yet")
+            return {"before": 0, "after": 0, "removed": 0}
+        # 1. repeats: identical thoughts within one turn collapse into the strongest copy
+        best: dict[tuple, Trace] = {}
+        for t in self.traces:
+            k = (t.turn, t.region, t.kind, t.content)
+            if k not in best or t.strength > best[k].strength:
+                best[k] = t
+        repeats = before - len(best)
+        survivors = sorted(best.values(), key=lambda t: (t.turn, t.seq))
+        # 2. downscaling, softened for turns that mattered
+        kept: list[Trace] = []
+        faded: dict[str, int] = {}
+        examples: list[Trace] = []
+        for t in survivors:
+            base = self.conscious_keep if t.layer == "conscious" else self.unconscious_keep
+            imp = self.importance.get(str(t.turn), 0.0)
+            t.strength *= base + (1 - base) * imp * 0.6
+            if t.strength >= self.floor:
+                kept.append(t)
+            else:
+                faded[t.region] = faded.get(t.region, 0) + 1
+                if len(examples) < 5:
+                    examples.append(t)
+        self.traces = kept
+        live = {str(t.turn) for t in kept}
+        self.importance = {k: v for k, v in self.importance.items() if k in live}
+        removed = before - len(kept)
+        by_region = ", ".join(f"{r} {n}" for r, n in sorted(faded.items(), key=lambda x: -x[1])[:8])
+        s.log(
+            "hippocampus",
+            "prune traces",
+            f"{before} traces → {len(kept)} ({repeats} repeats merged, {removed - repeats} faded below {self.floor})"
+            + (f"\nfaded most from: {by_region}" if by_region else ""),
+        )
+        for t in examples:
+            s.log("hippocampus", "trace faded", f"turn {t.turn}, {t.region} {t.kind}: {t.content[:120]}")
+        return {"before": before, "after": len(kept), "removed": removed, "repeats": repeats}
+
+    def search(self, query: str, k: int = 10, layer: str | None = None) -> list[tuple[Trace, float]]:
+        qv = embed(query)
+        scored = []
+        for t in self.traces:
+            if layer and t.layer != layer:
+                continue
+            sim = cosine(qv, embed(t.content))
+            if sim > 0:
+                scored.append((t, sim * (0.5 + t.strength)))
+        scored.sort(key=lambda x: x[1], reverse=True)
+        return scored[:k]
+
+    def counts(self) -> dict:
+        c = sum(1 for t in self.traces if t.layer == "conscious")
+        return {"total": len(self.traces), "conscious": c, "unconscious": len(self.traces) - c, "turns": len({t.turn for t in self.traces})}
+
+    def to_dict(self) -> dict:
+        return {
+            "traces": [asdict(t) for t in self.traces],
+            "importance": self.importance,
+            "capacity": self.capacity,
+            "floor": self.floor,
+            "conscious_keep": self.conscious_keep,
+            "unconscious_keep": self.unconscious_keep,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "TraceMemory":
+        return cls(
+            [Trace(**t) for t in d.get("traces", [])],
+            d.get("importance", {}),
+            d.get("capacity", 20000),
+            d.get("floor", 0.05),
+            d.get("conscious_keep", 0.75),
+            d.get("unconscious_keep", 0.5),
+        )

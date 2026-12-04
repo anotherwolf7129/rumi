@@ -44,6 +44,7 @@ class Context:
     transcript: str = ""
     exclude_ids: set[int] = field(default_factory=set)
     seen: set[str] = field(default_factory=set)  # thoughts already had this turn
+    traces: Any = None  # TraceMemory: every earlier thought, conscious and unconscious
 
 
 class Specialist:
