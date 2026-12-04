@@ -54,13 +54,13 @@ class SemanticMemory:
             if len(text) > len(best.text):
                 best.text = text
             if s:
-                s.log("temporal cortex", "strengthen belief", f"{best.text} (confidence {old:.2f} → {best.confidence:.2f}, support {best.support})")
+                s.log("temporal cortex", "strengthen belief", f"{best.text} (confidence {old:.2f} → {best.confidence:.2f}, support {best.support})", text=best.text)
             return best
         b = Belief(self.next_id, text, clip(confidence, hi=0.99), sources=list(sources), updated=t)
         self.next_id += 1
         self.beliefs.append(b)
         if s:
-            s.log("temporal cortex", "new belief", f"{b.text} (confidence {b.confidence:.2f})")
+            s.log("temporal cortex", "new belief", f"{b.text} (confidence {b.confidence:.2f})", text=b.text)
         return b
 
     def weaken(self, belief_id: int, amount: float) -> None:

@@ -128,18 +128,18 @@ def test_default_view_shows_only_thoughts():
     m.step("my dog Bori loves the river")
     r = m.step("HELP this is an emergency!!")
     text = r.thought_stream()
-    for hidden in ["bloodstream", "pituitary", "release cortisol", "raw intuition output", "attention:", "store traces", "amygdala"]:
+    for hidden in ["bloodstream", "pituitary", "cortisol", "raw intuition output", "attention", "store traces", "amygdala"]:
         assert hidden not in text, hidden
-    for shown in ["admit answer", "metacognition", "decide to say"]:
+    for shown in ["◆ Intuition", '"fast answer"', "sure: 95%", "Self-check", "Decision", "first thoughts"]:
         assert shown in text, shown
-    assert "suppress wandering" in text  # unconscious thoughts stay visible
+    assert "· Daydream" in text and "(pushed aside)" in text  # unconscious thoughts stay visible
     body = r.thought_stream(view="body")
     assert "release cortisol" in body and "amygdala" in body and "admit answer" not in body
     full = r.thought_stream(view="full")
     assert "raw intuition output" in full and "bloodstream" in full and "admit answer" in full
     cats = {t.category for t in r.thoughts}
     assert cats == {"thought", "body", "mechanics"}
-    assert "body and mechanics events hidden" in r.summary()
+    assert "reached awareness" in r.summary() and "body and mechanics events hidden" in r.summary()
 
 
 def test_literal_backslash_n_from_models_becomes_line_breaks():
@@ -426,7 +426,7 @@ def test_old_traces_can_resurface_in_mind_wandering():
     m = Mind(b)
     m.step("my dog Bori loves the river")
     r = m.step("hello again")
-    assert any("(old " in t.content and t.region == "default mode network" for t in r.thoughts)
+    assert any("(an old thought" in t.content and t.region == "default mode network" for t in r.thoughts)
 
 
 def test_only_real_thoughts_resurface_and_questions_are_not_repeated():
@@ -435,7 +435,8 @@ def test_only_real_thoughts_resurface_and_questions_are_not_repeated():
     m.monitor.max_cycles = 3
     m.step("my dog Bori loves the river")
     r = m.step("tell me something")
-    old = [t for t in r.thoughts if "(old " in t.content]
-    assert all("raw" not in t.content and "{" not in t.content for t in old)
+    old = [t for t in r.thoughts if "(an old thought" in t.content]
+    assert old, "something from turn 1 should be able to resurface"
+    assert all("{" not in t.content and "never reached awareness (" not in t.data.get("text", "") and "(drifting" not in t.data.get("text", "") for t in old)
     admitted_q = [t for t in r.thoughts if t.kind == "admit question"]
     assert len(admitted_q) <= 1

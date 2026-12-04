@@ -42,7 +42,8 @@ class Activation:
         top = ", ".join(f"{t} {v:.2f}" for t, v in self.top(10))
         s.log("spreading activation", "spread", f"active: {top or '(nothing)'}")
         if fresh:
-            s.log("spreading activation", "primed", f"newly primed without being mentioned: {', '.join(sorted(fresh, key=lambda t: -self.levels[t])[:10])}")
+            terms = sorted(fresh, key=lambda t: -self.levels[t])[:10]
+            s.log("spreading activation", "primed", f"newly primed without being mentioned: {', '.join(terms)}", terms=terms)
 
     def top(self, n: int, exclude: set[str] | None = None) -> list[tuple[str, float]]:
         exclude = exclude or set()

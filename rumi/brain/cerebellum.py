@@ -38,7 +38,7 @@ class Cerebellum:
             return None
         text = backend.complete(f"Conversation so far:\n{transcript}", system=prompts.PREDICT, max_tokens=120).strip()
         self.prediction = text or None
-        s.log("cerebellum", "predict next input", text or "(nothing)")
+        s.log("cerebellum", "predict next input", text or "(nothing)", text=text)
         return self.prediction
 
     def to_dict(self) -> dict:
