@@ -64,13 +64,16 @@ class Response:
     def text(self) -> str:
         return self.answer
 
-    def thought_stream(self, show_prompts: bool = False) -> str:
-        return render_events(self.thoughts, show_prompts=show_prompts)
+    def thought_stream(self, view: str = "thoughts", show_prompts: bool = False) -> str:
+        """view: "thoughts" (default, only the thinking), "full" (everything) or "body"."""
+        return render_events(self.thoughts, view=view, show_prompts=show_prompts)
 
     def summary(self) -> str:
-        c = sum(1 for t in self.thoughts if t.layer == "conscious")
+        th = [t for t in self.thoughts if t.category == "thought"]
+        c = sum(1 for t in th if t.layer == "conscious")
+        hidden = len(self.thoughts) - len(th)
         return (
-            f"{len(self.thoughts)} thoughts ({c} conscious, {len(self.thoughts) - c} unconscious) | "
+            f"{len(th)} thoughts ({c} conscious, {len(th) - c} unconscious), {hidden} body and mechanics events hidden | "
             f"surprise {self.surprise:.2f} | deliberation cycles {self.cycles} | stopped: {self.stop_reason} | "
             f"confidence {self.confidence:.2f}"
         )
@@ -310,8 +313,13 @@ class Mind:
         out: list[Proposal] = []
         for sp in specialists:
             for p in sp.propose(ctx, self.backend):
-                if p.kind in ("wandering", "recall") and p.content in ctx.seen:
-                    continue  # the same association again adds nothing new
+                if p.kind in ("wandering", "recall", "question") and p.content in ctx.seen:
+                    # The same thought again adds nothing new, but a question that keeps
+                    # coming back stays fresh in working memory instead of appearing twice.
+                    for held in self.workspace.contents:
+                        if held.content == p.content:
+                            held.salience = max(held.salience, p.salience)
+                    continue
                 ctx.seen.add(p.content)
                 ctx.stream.log(p.region, f"{p.source} proposes {p.kind}", f"[{p.salience:.2f}] {p.content}")
                 out.append(p)

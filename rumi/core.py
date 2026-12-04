@@ -65,6 +65,12 @@ def build_prompt(ctx: Context, *, include_workspace: bool = True) -> str:
     return "\n\n".join(parts)
 
 
+def clean(text: Any) -> str:
+    """Tidy model text. Some models write a literal backslash-n instead of a line break."""
+    s = str(text or "").strip()
+    return s.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "    ")
+
+
 def clip(x: Any, lo: float = 0.0, hi: float = 1.0, default: float = 0.5) -> float:
     try:
         return max(lo, min(hi, float(x)))

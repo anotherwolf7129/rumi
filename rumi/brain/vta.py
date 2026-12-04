@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 
 from .. import prompts
 from ..backends import Backend, extract_json
-from ..core import Context, Proposal, Specialist, build_prompt, clip
+from ..core import Context, Proposal, Specialist, build_prompt, clean, clip
 from ..stream import Stream
 from .chemistry import Chemistry
 
@@ -33,7 +33,7 @@ class VTA:
         progress = self.slow_error - self.fast_error
         old = self.curiosity
         self.curiosity = max(0.05, min(1.0, 0.5 + progress + 0.3 * s_val))
-        s.log("VTA", "curiosity", f"{old:.2f} → {self.curiosity:.2f} (learning progress {progress:+.2f})")
+        s.log("VTA", "curiosity drive", f"{old:.2f} → {self.curiosity:.2f} (learning progress {progress:+.2f})")
         chem.release("dopamine", 0.15 * (s_val - 0.5), s, "VTA", "novelty")
 
     def reward(self, outcome: float, expected: float, chem: Chemistry, s: Stream) -> float:
@@ -62,4 +62,4 @@ class Curiosity(Specialist):
             return []
         value = clip(data.get("value"), default=0.0)
         drive = 0.6 + 0.4 * ctx.vta.curiosity * (0.5 + ctx.chem["dopamine"])
-        return [Proposal(self.name, self.region, "question", str(q), min(1.0, value * drive), confidence=value)]
+        return [Proposal(self.name, self.region, "question", clean(q), min(1.0, value * drive), confidence=value)]

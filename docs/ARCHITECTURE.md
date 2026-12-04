@@ -60,8 +60,14 @@ sequence number, phase, region, layer and content.
   faded out of working memory, primed concepts, chemical changes, and the
   raw output of every model call (with its prompt stored too).
 
-The CLI prints the stream for every turn and appends it to
-`rumi_thoughts.jsonl`. In code, `Response.thoughts` holds the entries and
+Every entry also has a category. **Thought** entries are the thinking
+itself: ideas that came up and won or lost the competition for awareness,
+doubts, questions, predictions, insights and decisions. **Body** entries are
+chemistry, hormones, energy, stress, emotional arousal and surprise.
+**Mechanics** entries are plumbing such as raw model output, attention
+weights and memory storage. The CLI shows only thoughts by default. `/body`
+shows the body, `/full` shows everything, and all three are always stored
+and appended to `rumi_thoughts.jsonl`. In code, `Response.thoughts` holds the entries and
 `Response.answer` holds the answer.
 
 ## Thought traces (`hippocampus.py`, `TraceMemory`)
