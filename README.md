@@ -101,27 +101,41 @@ stays the same whichever model you use.
 
 ## Using rumi
 
-Each turn prints the full thought stream, a summary line, then the answer:
+Each turn shows rumi's **thoughts**, conscious (◆) and unconscious (·), then
+a summary line, then the answer:
 
 ```
-=== perception ===
-   5 · thalamus               relay to cortex: incoming question, 5 words
-   7 · amygdala               appraise: valence +0.00, arousal 0.00, threat 0.00 (emotionally neutral)
-   8 · locus coeruleus        release noradrenaline: noradrenaline 0.37 → 0.42 (surprise 0.50, arousal 0.00)
-  ...
 === fast ===
-  17 · temporal cortex        raw intuition output: {"answer": "Seoul", "confidence": 1.0}
-  19 · default mode network   wandering proposes wandering: [0.11] (drifting to 'ollama') … reminds me of: ollama list
-  26 ◆ basal ganglia          admit answer: [1.00] Seoul
-  27 · basal ganglia          suppress wandering: [0.06] never reached awareness (below threshold) …
-  35 ◆ anterior cingulate     metacognition: confidence 1.00 → answer now (confident)
-  ...
-42 thoughts (5 conscious, 37 unconscious) | surprise 0.50 | deliberation cycles 0 | stopped: confident | confidence 1.00
+  17 · hippocampus            recall: nothing came to mind
+  29 ◆ basal ganglia          admit answer: [0.81] from intuition: The complex integration of information across the brain's networks.
+  30 · basal ganglia          suppress wandering
+         [0.04] from wandering, never reached awareness (below threshold): (drifting to 'dog') … reminds me of: my dog Bori loves the river
+  36 ◆ anterior cingulate     metacognition: confidence 0.70 → keep thinking (unsure)
+
+=== slow ===
+  39 · anterior cingulate     conflict check: no conflict detected
+  45 ◆ basal ganglia          admit question: [0.25] from curiosity: Scientific or philosophical angle?
+  50 ◆ basal ganglia          admit answer: [0.91] from reviser: Nobody knows yet. Leading theories include …
+  65 ◆ anterior cingulate     metacognition: confidence 0.85 → stop (confident)
+
+=== after ===
+  70 · cerebellum             predict next input: They will ask a follow-up.
+
+22 thoughts (8 conscious, 14 unconscious), 50 body and mechanics events hidden | … | confidence 0.85
 
 ────────────────────────────────────────────────────────────
-rumi> Seoul
+rumi> Nobody knows yet. Leading theories include global workspace theory and integrated information theory.
 ────────────────────────────────────────────────────────────
 ```
+
+The body and the mechanics are hidden but always stored and logged. Ask
+for them when you want them:
+
+| Command | Shows |
+|---|---|
+| `/body` (or `/metabolism`) | chemistry, energy, stress and curiosity now, and what changed in them during the last turn |
+| `/full` | the last turn's complete stream: thoughts, body and mechanics (raw model output, attention weights, memory storage) |
+| `/stream full` | show everything every turn; `/stream thoughts` goes back to the default, `/stream off` shows only answers |
 
 Every one of those lines is also stored in rumi's memory as a **thought
 trace**. When rumi sleeps, every trace is weakened and the faint ones are
@@ -131,8 +145,8 @@ fade slowest. Old traces sometimes float back up during mind wandering.
 
 | Command | What it does |
 |---|---|
-| `/stream` | hide or show the thought stream (it is always stored and logged) |
-| `/prompts` | also show the full prompt behind every model call |
+| `/body`, `/full`, `/stream MODE` | see the table above |
+| `/prompts` | in `/full`, also show the prompt behind every model call |
 | `/good`, `/bad` | feedback: dopamine, calibration, stress, habits, protects that turn's traces |
 | `/idle` | let time pass, background processes only |
 | `/sleep` | replay, consolidate and prune traces now (also happens on its own when tired) |
@@ -158,7 +172,7 @@ fade slowest. Old traces sometimes float back up during mind wandering.
 - **Claude API:** `~/rumi/.venv/bin/pip install -e '.[anthropic]'`, set
   `ANTHROPIC_API_KEY`, then `~/rumi/start.sh --backend anthropic`
 
-Other options: `--quiet`, `--prompts`, `--daydream` (the default mode network
+Other options: `--view full`, `--quiet`, `--prompts`, `--daydream` (the default mode network
 also free-associates, one extra call per turn), `--no-predict`,
 `--state rumi_state.json`, `--log rumi_thoughts.jsonl`.
 

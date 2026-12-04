@@ -1,12 +1,15 @@
 """Talk to rumi in the terminal.
 
-By default every thought is shown, conscious (◆) and unconscious (·), and
-the answer is printed separately underneath. Every turn's full stream is
-also appended to a JSONL log.
+By default only rumi's thoughts are shown, conscious (◆) and unconscious
+(·), with the answer printed separately underneath. The body (chemistry,
+hormones, energy, stress) and the mechanics (raw model output, attention,
+memory storage) are hidden but always stored and logged.
 
 Commands:
-  /stream       toggle showing the thought stream
-  /prompts      toggle showing the full prompt behind each model call
+  /body         the body: chemistry, energy, stress now, and what changed last turn (also /metabolism)
+  /full         the last turn's complete stream, every event
+  /stream MODE  what to show each turn: thoughts (default), full, or off
+  /prompts      in /full, also show the prompt behind each model call
   /good /bad    feedback on the last reply
   /idle         let time pass (background processes only)
   /sleep        sleep now: replay and consolidate
@@ -43,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", default=None, help="model name (default: $RUMI_MODEL, or qwen2.5:7b for Ollama)")
     ap.add_argument("--host", default=None, help="server address (Ollama default http://localhost:11434, openai default http://localhost:1234/v1)")
     ap.add_argument("--quiet", action="store_true", help="hide the thought stream (it is still logged)")
+    ap.add_argument("--view", choices=["thoughts", "full"], default="thoughts", help="what to show each turn (default: thoughts)")
     ap.add_argument("--prompts", action="store_true", help="show the full prompt behind each model call")
     ap.add_argument("--daydream", action="store_true", help="let the default mode network daydream (one extra call per turn)")
     ap.add_argument("--no-predict", action="store_true", help="turn off the cerebellum's predictions (one fewer call per turn)")
@@ -63,13 +67,26 @@ def main(argv: list[str] | None = None) -> int:
     mind = Mind.load(args.state, backend, daydream=args.daydream)
     mind.cerebellum.enabled = not args.no_predict
     log = Path(args.log)
-    show, prompts = not args.quiet, args.prompts
+    view = None if args.quiet else args.view
+    prompts = args.prompts
+    last_events: list = []
     print(f"rumi is awake, thinking with {where}. ◆ = conscious, · = unconscious. /help for commands.")
 
     def dump(stream: Stream, label: str) -> None:
         _log(log, label, {"thoughts": stream.to_list()})
-        if show:
-            print(stream.render(show_prompts=prompts))
+        if view:
+            print(stream.render(view=view, show_prompts=prompts) or "(no thoughts, only body and mechanics events; see /full)")
+
+    def show_body() -> None:
+        h = mind.hypothalamus
+        print("  body now")
+        print(f"    chemistry: {mind.chem.describe()}")
+        print(f"    energy {h.energy:.2f}, sleep pressure {h.sleep_pressure:.2f}, stress {h.stress:.2f}")
+        print(f"    curiosity drive {mind.vta.curiosity:.2f}, last reward error {mind.vta.last_rpe:+.2f}, confidence bias {mind.monitor.bias:+.2f}")
+        if last_events:
+            from .stream import render_events
+            text = render_events(last_events, view="body")
+            print("\n  what changed last turn\n  " + (text.replace("\n", "\n  ") if text else "(nothing)"))
 
     while True:
         try:
@@ -84,8 +101,17 @@ def main(argv: list[str] | None = None) -> int:
             if cmd == "/quit":
                 break
             elif cmd == "/stream":
-                show = not show
-                print(f"thought stream {'shown' if show else 'hidden'}")
+                mode = rest.strip() or ("off" if view else "thoughts")
+                if mode not in ("thoughts", "full", "off"):
+                    print("use /stream thoughts, /stream full or /stream off")
+                else:
+                    view = None if mode == "off" else mode
+                    print(f"each turn will show: {mode}")
+            elif cmd in ("/body", "/metabolism"):
+                show_body()
+            elif cmd == "/full":
+                from .stream import render_events
+                print(render_events(last_events, view="full", show_prompts=prompts) if last_events else "no turn yet")
             elif cmd == "/prompts":
                 prompts = not prompts
                 print(f"prompts {'shown' if prompts else 'hidden'}")
@@ -143,8 +169,9 @@ def main(argv: list[str] | None = None) -> int:
             continue
         _log(log, "turn", {"input": line, "answer": r.answer, "kind": r.kind, "confidence": r.confidence,
                            "thoughts": [t.__dict__ for t in r.thoughts]})
-        if show:
-            print(r.thought_stream(show_prompts=prompts))
+        last_events = r.thoughts
+        if view:
+            print(r.thought_stream(view=view, show_prompts=prompts))
             print("\n" + r.summary())
         for ins in r.insights:
             print(f"\n(insight about an earlier question) {ins['insight']}")

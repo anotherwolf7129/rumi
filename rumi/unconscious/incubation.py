@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field
 from .. import prompts
 from ..backends import Backend, extract_json
 from ..brain.temporal import SemanticMemory
-from ..core import clip
+from ..core import clean, clip
 from ..stream import Stream
 
 
@@ -52,7 +52,7 @@ class Incubator:
         insight = data.get("insight")
         conf = clip(data.get("confidence"), default=0.0)
         if insight and conf > p.confidence + 0.1:
-            self.insights.append({"question": p.question, "insight": str(insight), "confidence": conf})
+            self.insights.append({"question": p.question, "insight": clean(insight), "confidence": conf})
             self.problems.remove(p)
             s.log("incubation", "insight found", f"{insight} (confidence {conf:.2f}, was {p.confidence:.2f})")
         elif p.attempts >= self.max_attempts:

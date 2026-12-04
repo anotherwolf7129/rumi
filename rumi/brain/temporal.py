@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 
 from .. import prompts
 from ..backends import Backend, extract_json
-from ..core import Context, Proposal, Specialist, build_prompt, clip
+from ..core import Context, Proposal, Specialist, build_prompt, clean, clip
 from ..stream import Stream
 from ..vectors import cosine, embed
 
@@ -121,7 +121,7 @@ class Intuition(Specialist):
 
     def propose(self, ctx: Context, backend: Backend) -> list[Proposal]:
         data = extract_json(backend.complete(build_prompt(ctx), system=prompts.INTUITION)) or {}
-        answer = str(data.get("answer") or "").strip()
+        answer = clean(data.get("answer"))
         if not answer:
             ctx.stream.log(self.region, "intuition", "no gut answer")
             return []

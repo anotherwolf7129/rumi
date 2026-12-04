@@ -35,12 +35,12 @@ class BasalGanglia:
         for p in pool:
             if id(p) in kept:
                 if id(p) not in held:
-                    s.conscious(self.region, f"admit {p.kind}", f"[{p.salience:.2f}] {p.short(140)}", source=p.source)
+                    s.conscious(self.region, f"admit {p.kind}", f"[{p.salience:.2f}] from {p.source}: {p.content}", source=p.source)
             elif id(p) in held:
-                s.log(self.region, f"faded {p.kind}", f"[{p.salience:.2f}] dropped out of awareness: {p.short(120)}", source=p.source)
+                s.log(self.region, f"faded {p.kind}", f"[{p.salience:.2f}] from {p.source}, dropped out of awareness: {p.short(160)}", source=p.source)
             else:
                 why = "below threshold" if p.salience < self.threshold else "workspace full"
-                s.log(self.region, f"suppress {p.kind}", f"[{p.salience:.2f}] never reached awareness ({why}): {p.short(120)}", source=p.source)
+                s.log(self.region, f"suppress {p.kind}", f"[{p.salience:.2f}] from {p.source}, never reached awareness ({why}): {p.content}", source=p.source)
         ws.contents = admitted
         ws.snapshot()
         s.conscious("global workspace", "broadcast", ws.render())

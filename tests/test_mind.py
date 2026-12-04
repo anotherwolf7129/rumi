@@ -118,8 +118,39 @@ def test_stream_has_both_layers_and_suppressed_thoughts():
 def test_render_marks_layers_and_phases():
     b = make_backend(intuition_conf=0.95)
     r = Mind(b).step("hello there")
-    text = r.thought_stream()
+    text = r.thought_stream(view="full")
     assert "=== perception ===" in text and "◆" in text and "·" in text
+
+
+def test_default_view_shows_only_thoughts():
+    b = make_backend(intuition_conf=0.95)
+    m = Mind(b)
+    m.step("my dog Bori loves the river")
+    r = m.step("HELP this is an emergency!!")
+    text = r.thought_stream()
+    for hidden in ["bloodstream", "pituitary", "release cortisol", "raw intuition output", "attention:", "store traces", "amygdala"]:
+        assert hidden not in text, hidden
+    for shown in ["admit answer", "metacognition", "decide to say"]:
+        assert shown in text, shown
+    assert "suppress wandering" in text  # unconscious thoughts stay visible
+    body = r.thought_stream(view="body")
+    assert "release cortisol" in body and "amygdala" in body and "admit answer" not in body
+    full = r.thought_stream(view="full")
+    assert "raw intuition output" in full and "bloodstream" in full and "admit answer" in full
+    cats = {t.category for t in r.thoughts}
+    assert cats == {"thought", "body", "mechanics"}
+    assert "body and mechanics events hidden" in r.summary()
+
+
+def test_literal_backslash_n_from_models_becomes_line_breaks():
+    def handler(role, prompt, system):
+        if role == "intuition":
+            return json.dumps({"answer": "first point.\\n\\nsecond point.", "confidence": 0.95})
+        if role == "critic":
+            return json.dumps({"flaw": None, "severity": 0})
+        return "ok"
+    r = Mind(ScriptedBackend(handler)).step("tell me two things")
+    assert r.answer == "first point.\n\nsecond point."
 
 
 # ---- brain regions ------------------------------------------------------
@@ -396,3 +427,15 @@ def test_old_traces_can_resurface_in_mind_wandering():
     m.step("my dog Bori loves the river")
     r = m.step("hello again")
     assert any("(old " in t.content and t.region == "default mode network" for t in r.thoughts)
+
+
+def test_only_real_thoughts_resurface_and_questions_are_not_repeated():
+    b = make_backend(intuition_conf=0.3, revised_conf=0.4, question=("Which one?", 0.4))
+    m = Mind(b)
+    m.monitor.max_cycles = 3
+    m.step("my dog Bori loves the river")
+    r = m.step("tell me something")
+    old = [t for t in r.thoughts if "(old " in t.content]
+    assert all("raw" not in t.content and "{" not in t.content for t in old)
+    admitted_q = [t for t in r.thoughts if t.kind == "admit question"]
+    assert len(admitted_q) <= 1

@@ -182,6 +182,7 @@ class Trace:
     kind: str
     content: str
     strength: float
+    category: str = "thought"
 
 
 def _initial_strength(layer: str, kind: str) -> float:
@@ -206,7 +207,7 @@ class TraceMemory:
     def store(self, events, turn: int, importance: float = 0.0) -> int:
         for e in events:
             self.traces.append(
-                Trace(turn, e.seq, e.phase, e.layer, e.region, e.kind, e.content[:2000], _initial_strength(e.layer, e.kind))
+                Trace(turn, e.seq, e.phase, e.layer, e.region, e.kind, e.content[:2000], _initial_strength(e.layer, e.kind), getattr(e, "category", "thought"))
             )
         key = str(turn)
         self.importance[key] = max(self.importance.get(key, 0.0), clip(importance))

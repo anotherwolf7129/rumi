@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field
 
 from .. import prompts
 from ..backends import Backend, extract_json
-from ..core import Context, Proposal, Specialist, build_prompt, clip
+from ..core import Context, Proposal, Specialist, build_prompt, clean, clip
 
 
 class Critic(Specialist):
@@ -29,7 +29,7 @@ class Critic(Specialist):
         if not flaw or sev <= 0.05:
             ctx.stream.log(self.region, "conflict check", "no conflict detected")
             return []
-        return [Proposal(self.name, self.region, "critique", str(flaw), 0.4 + 0.6 * sev, meta={"severity": sev})]
+        return [Proposal(self.name, self.region, "critique", clean(flaw), 0.4 + 0.6 * sev, meta={"severity": sev})]
 
 
 @dataclass

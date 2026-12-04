@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 
 from .. import prompts
 from ..backends import Backend, extract_json
-from ..core import Context, Proposal, Specialist, build_prompt, clip
+from ..core import Context, Proposal, Specialist, build_prompt, clean, clip
 
 
 @dataclass
@@ -55,7 +55,7 @@ class Reviser(Specialist):
 
     def propose(self, ctx: Context, backend: Backend) -> list[Proposal]:
         data = extract_json(backend.complete(build_prompt(ctx), system=prompts.REVISER, max_tokens=2048)) or {}
-        answer = str(data.get("answer") or "").strip()
+        answer = clean(data.get("answer"))
         if not answer:
             return []
         c = clip(data.get("confidence"))
