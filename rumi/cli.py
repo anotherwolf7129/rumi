@@ -69,13 +69,15 @@ def main(argv: list[str] | None = None) -> int:
     log = Path(args.log)
     view = None if args.quiet else args.view
     prompts = args.prompts
+    color = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
     last_events: list = []
-    print(f"rumi is awake, thinking with {where}. ◆ = conscious, · = unconscious. /help for commands.")
+    print(f"rumi is awake, thinking with {where}.")
+    print("Its inner voices are shown before each answer. ◆ reached awareness, · stayed unconscious. /help for commands.")
 
     def dump(stream: Stream, label: str) -> None:
         _log(log, label, {"thoughts": stream.to_list()})
         if view:
-            print(stream.render(view=view, show_prompts=prompts) or "(no thoughts, only body and mechanics events; see /full)")
+            print(stream.render(view=view, show_prompts=prompts, color=color) or "(no thoughts, only body and mechanics events; see /full)")
 
     def show_body() -> None:
         h = mind.hypothalamus
@@ -171,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
                            "thoughts": [t.__dict__ for t in r.thoughts]})
         last_events = r.thoughts
         if view:
-            print(r.thought_stream(view=view, show_prompts=prompts))
+            print(r.thought_stream(view=view, show_prompts=prompts, color=color))
             print("\n" + r.summary())
         for ins in r.insights:
             print(f"\n(insight about an earlier question) {ins['insight']}")

@@ -70,6 +70,47 @@ shows the body, `/full` shows everything, and all three are always stored
 and appended to `rumi_thoughts.jsonl`. In code, `Response.thoughts` holds the entries and
 `Response.answer` holds the answer.
 
+## What the thought stream is, and isn't
+
+**It is a true record of what rumi computed.** Nothing in the stream is
+written after the fact to explain the answer. Every line is an event that
+happened in the order shown, and the events are causal. When the Critic
+objects, that objection really is placed in working memory, the Reasoning
+step really does read it, and its revision really is what you get. When a
+daydream is "pushed aside", it really was scored, lost the competition for
+the workspace, and had no influence on the answer. The stream is the
+system's actual control flow, not a story about it.
+
+**It is not a view inside the language model.** Intuition, Critic,
+Reasoning, Curiosity, Expectation and Back of mind are each one call to a
+language model with a role-specific prompt. What you see is what that call
+returned. How the model arrived at it, across billions of internal
+operations, is not visible here, the same way you can report a thought but
+not the neurons that produced it.
+
+**The parts rumi does itself are simple.** Memory recall, spreading
+activation, daydream drift, attention, gating, chemistry, habits and sleep
+are rumi's own code, and they are small, transparent rules (word overlap,
+weighted scores, decay). Daydreams, for example, are produced by following
+primed words to stored memories, not by imagination.
+
+**The labels are analogies.** "Conscious" in rumi means one thing exactly.
+The thought entered the four-slot workspace and was broadcast to the other
+processes. That is how global workspace theory defines access
+consciousness, but it says nothing about whether rumi experiences anything.
+The same goes for "unconscious", "dopamine" or "stress". They are named for
+the human processes they are modeled on and behave in similar ways, and they
+are numbers in a program.
+
+**Confidence is self-reported.** The percentages come from the model rating
+its own answer, and models are often overconfident. That is why the
+Self-check learns a correction from your `/good` and `/bad` feedback.
+
+So the honest summary is that the thought stream shows the *real thinking
+of rumi's architecture*, with each step's content written by a language
+model. It is neither a simulation invented to look like thinking, nor a
+window into a mind.
+
 ## Thought traces (`hippocampus.py`, `TraceMemory`)
 
 Every line of the stream, conscious and unconscious, is also kept in rumi's

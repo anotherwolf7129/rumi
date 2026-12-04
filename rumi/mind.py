@@ -64,18 +64,19 @@ class Response:
     def text(self) -> str:
         return self.answer
 
-    def thought_stream(self, view: str = "thoughts", show_prompts: bool = False) -> str:
-        """view: "thoughts" (default, only the thinking), "full" (everything) or "body"."""
-        return render_events(self.thoughts, view=view, show_prompts=show_prompts)
+    def thought_stream(self, view: str = "thoughts", show_prompts: bool = False, color: bool = False) -> str:
+        """view: "thoughts" (default, an inner dialogue), "full" (every event, technical) or "body"."""
+        return render_events(self.thoughts, view=view, show_prompts=show_prompts, color=color)
 
     def summary(self) -> str:
         th = [t for t in self.thoughts if t.category == "thought"]
         c = sum(1 for t in th if t.layer == "conscious")
         hidden = len(self.thoughts) - len(th)
+        rounds = "answered on first thought" if self.cycles == 0 and self.kind != "habit" else (
+            "answered out of habit" if self.kind == "habit" else f"thought it over {self.cycles} time{'s' if self.cycles != 1 else ''}")
         return (
-            f"{len(th)} thoughts ({c} conscious, {len(th) - c} unconscious), {hidden} body and mechanics events hidden | "
-            f"surprise {self.surprise:.2f} | deliberation cycles {self.cycles} | stopped: {self.stop_reason} | "
-            f"confidence {self.confidence:.2f}"
+            f"{len(th)} thoughts: {c} reached awareness, {len(th) - c} stayed unconscious · {rounds} · "
+            f"{round(self.confidence * 100)}% sure · {hidden} body and mechanics events hidden (/body, /full)"
         )
 
 
@@ -157,7 +158,7 @@ class Mind:
         s.set_phase("habit")
         habit = self.habits.match(text, s)
         if habit:
-            s.conscious("basal ganglia (habits)", "automatic response", f"habit fires, skipping deliberation: {habit.response[:160]}")
+            s.conscious("basal ganglia (habits)", "automatic response", f"habit fires, skipping deliberation: {habit.response[:160]}", text=habit.response)
             return self._finish(s, ctx, text, habit.response, "habit", habit.strength, habit.strength, 0, "habit", surprise, insights)
 
         s.set_phase("fast")
@@ -170,7 +171,7 @@ class Mind:
         for ins in insights:
             rel = similarity(ins["question"] + " " + ins["insight"], text)
             fast.append(Proposal("incubation", "incubation", "insight", f"Insight about earlier question '{ins['question'][:80]}': {ins['insight']}", 0.45 + 0.5 * rel))
-            s.log("incubation", "insight surfaces", ins["insight"])
+            s.log("incubation", "insight surfaces", ins["insight"], text=ins["insight"], question=ins["question"])
         self._compete(fast, ctx, gain)
         raw, conf = self._confidence()
         self.basal_forebrain.signal_uncertainty(conf, self.chem, s)
@@ -187,12 +188,13 @@ class Mind:
             self._compete(new, ctx, gain)
             worst, checked = _worst(new), True
             keep, reason = self.monitor.decide(cycle, conf, prev, worst, budget)
-        s.conscious("anterior cingulate", "metacognition", f"confidence {conf:.2f} → {'keep thinking' if keep else 'answer now'} ({reason})")
+        s.conscious("anterior cingulate", "metacognition", f"confidence {conf:.2f} → {'keep thinking' if keep else 'answer now'} ({reason})",
+                    confidence=conf, decision="think" if keep else "answer", reason=reason)
 
         s.set_phase("slow")
         while keep:
             cycle += 1
-            s.log("prefrontal cortex", "deliberation", f"cycle {cycle} of at most {budget}")
+            s.log("prefrontal cortex", "deliberation", f"cycle {cycle} of at most {budget}", cycle=cycle, budget=budget)
             skip = checked and cycle == 1
             new = self._gather(([] if skip else [self.critic]) + [self.curiosity, self.recall, self.wandering], ctx)
             self._compete(new, ctx, gain)
@@ -200,13 +202,15 @@ class Mind:
                 worst = _worst(new)
             keep, reason = self.monitor.decide(cycle, conf, prev, worst, budget)
             if not keep:
-                s.conscious("anterior cingulate", "metacognition", f"confidence {conf:.2f} → stop ({reason})")
+                s.conscious("anterior cingulate", "metacognition", f"confidence {conf:.2f} → stop ({reason})",
+                            confidence=conf, decision="stop", reason=reason)
                 break
             self._compete(self._gather([self.reviser], ctx), ctx, gain)
             prev = conf
             raw, conf = self._confidence()
             self.basal_forebrain.signal_uncertainty(conf, self.chem, s)
-            s.conscious("anterior cingulate", "metacognition", f"confidence {prev:.2f} → {conf:.2f}")
+            s.conscious("anterior cingulate", "metacognition", f"confidence {prev:.2f} → {conf:.2f}",
+                        confidence=conf, previous=prev, decision="revised")
 
         s.set_phase("action")
         best = self.workspace.best_answer()
@@ -227,7 +231,7 @@ class Mind:
         return self._finish(s, ctx, text, answer, kind, raw, conf, cycle, reason, surprise, insights)
 
     def _finish(self, s, ctx, text, answer, kind, raw, conf, cycles, reason, surprise, insights) -> Response:
-        s.conscious("prefrontal cortex", f"decide to say ({kind})", answer)
+        s.conscious("prefrontal cortex", f"decide to say ({kind})", answer, text=answer, answer_kind=kind)
         s.set_phase("after")
         reply = self.episodic.encode("rumi", answer, s, salience=0.4)
         self.graph.add_text(answer, weight=0.5)

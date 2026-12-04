@@ -14,6 +14,11 @@ from ..stream import Stream
 from .prefrontal import Workspace
 
 
+def _info(p: Proposal) -> dict:
+    return {"source": p.source, "text": p.content, "proposal_kind": p.kind, "salience": p.salience,
+            "confidence": p.confidence, "severity": p.meta.get("severity", 0.0)}
+
+
 class BasalGanglia:
     region = "basal ganglia"
 
@@ -35,12 +40,12 @@ class BasalGanglia:
         for p in pool:
             if id(p) in kept:
                 if id(p) not in held:
-                    s.conscious(self.region, f"admit {p.kind}", f"[{p.salience:.2f}] from {p.source}: {p.content}", source=p.source)
+                    s.conscious(self.region, f"admit {p.kind}", f"[{p.salience:.2f}] from {p.source}: {p.content}", **_info(p))
             elif id(p) in held:
-                s.log(self.region, f"faded {p.kind}", f"[{p.salience:.2f}] from {p.source}, dropped out of awareness: {p.short(160)}", source=p.source)
+                s.log(self.region, f"faded {p.kind}", f"[{p.salience:.2f}] from {p.source}, dropped out of awareness: {p.short(160)}", **_info(p))
             else:
                 why = "below threshold" if p.salience < self.threshold else "workspace full"
-                s.log(self.region, f"suppress {p.kind}", f"[{p.salience:.2f}] from {p.source}, never reached awareness ({why}): {p.content}", source=p.source)
+                s.log(self.region, f"suppress {p.kind}", f"[{p.salience:.2f}] from {p.source}, never reached awareness ({why}): {p.content}", why=why, **_info(p))
         ws.contents = admitted
         ws.snapshot()
         s.conscious("global workspace", "broadcast", ws.render())

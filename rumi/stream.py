@@ -72,8 +72,8 @@ class Stream:
     def to_list(self) -> list[dict]:
         return [asdict(e) for e in self.events]
 
-    def render(self, *, view: str = "full", show_prompts: bool = False, width: int = 22) -> str:
-        return render_events(self.events, view=view, show_prompts=show_prompts, width=width)
+    def render(self, *, view: str = "full", show_prompts: bool = False, width: int = 22, color: bool = False) -> str:
+        return render_events(self.events, view=view, show_prompts=show_prompts, width=width, color=color)
 
 
 def select(events: list[Thought], view: str) -> list[Thought]:
@@ -84,8 +84,12 @@ def select(events: list[Thought], view: str) -> list[Thought]:
     return list(events)
 
 
-def render_events(events: list[Thought], *, view: str = "full", show_prompts: bool = False, width: int = 22) -> str:
-    """view: "thoughts" (only thinking, long lines shortened), "full" (everything) or "body"."""
+def render_events(events: list[Thought], *, view: str = "full", show_prompts: bool = False, width: int = 22, color: bool = False) -> str:
+    """view: "thoughts" (an inner dialogue), "full" (every event, technical) or "body"."""
+    if view == "thoughts":
+        from .inner_voice import render
+
+        return render(events, color=color)
     lines: list[str] = []
     phase = None
     for e in select(events, view):

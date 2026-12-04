@@ -13,11 +13,20 @@ association (one extra call per turn).
 from __future__ import annotations
 
 import random
+import re
 
 from .. import prompts
 from ..backends import Backend
 from ..core import Context, Proposal, Specialist
 from ..vectors import embed
+
+
+_GATE_PREFIX = re.compile(r"^\[\d\.\d+\] from [a-z]+: ")
+_RESURFACE_KINDS = ("admit answer", "admit critique", "admit question", "admit insight", "predict next input", "insight found")
+
+
+def _resurfaceable(t) -> bool:
+    return t.category == "thought" and t.kind.startswith(_RESURFACE_KINDS) and t.content.strip() not in ("", "(nothing)")
 
 
 class MindWandering(Specialist):
@@ -39,13 +48,15 @@ class MindWandering(Specialist):
         if len(older) >= 3:
             e = random.Random(ctx.episodic.clock * 7919).choice(older)
             out.append(Proposal(self.name, self.region, "wandering", f"(random memory) {e.text[:140]}", 0.08))
-        # only real thoughts float back up, not chemistry or raw model output
-        traces = [t for t in ctx.traces.traces if t.category == "thought"] if ctx.traces is not None else []
+        # Only things rumi actually thought can float back up: answers, doubts,
+        # questions, insights, predictions. Not chemistry, raw output, or records
+        # of earlier daydreams (a daydream about a daydream is just noise).
+        traces = [t for t in ctx.traces.traces if _resurfaceable(t)] if ctx.traces is not None else []
         if traces:
-            # an old thought, often an unconscious one, floats back up
             rng = random.Random(ctx.episodic.clock * 104729 + len(traces))
             t = rng.choice(traces)
-            out.append(Proposal(self.name, self.region, "wandering", f"(old {t.layer} thought, turn {t.turn}, {t.region}) {t.content[:120]}", 0.04 + 0.1 * t.strength))
+            text = _GATE_PREFIX.sub("", t.content)
+            out.append(Proposal(self.name, self.region, "wandering", f"(an old thought from turn {t.turn}) {text[:140]}", 0.04 + 0.1 * t.strength))
         if self.daydream:
             text = backend.complete(f"Current input:\n{ctx.input}", system=prompts.DAYDREAM, max_tokens=120).strip()
             if text:

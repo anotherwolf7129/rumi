@@ -16,7 +16,8 @@ and unconscious (·), including thoughts that never reached awareness. The
 answer is kept separate.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for each region, the
-research behind it, and how solid each mapping is.
+research behind it, how solid each mapping is, and
+[what these thoughts are and aren't](docs/ARCHITECTURE.md#what-the-thought-stream-is-and-isnt).
 
 ## Setup (Mac, about 10 minutes)
 
@@ -101,30 +102,42 @@ stays the same whichever model you use.
 
 ## Using rumi
 
-Each turn shows rumi's **thoughts**, conscious (◆) and unconscious (·), then
-a summary line, then the answer:
+Before each answer, rumi shows its **inner voices**: Intuition's gut answer,
+the Critic's objections, Memory, Daydream, Curiosity, Reasoning and the
+Self-check that decides when to stop. ◆ means the thought reached
+awareness. · means it stayed unconscious (dimmed in the terminal).
 
 ```
-=== fast ===
-  17 · hippocampus            recall: nothing came to mind
-  29 ◆ basal ganglia          admit answer: [0.81] from intuition: The complex integration of information across the brain's networks.
-  30 · basal ganglia          suppress wandering
-         [0.04] from wandering, never reached awareness (below threshold): (drifting to 'dog') … reminds me of: my dog Bori loves the river
-  36 ◆ anterior cingulate     metacognition: confidence 0.70 → keep thinking (unsure)
+── first thoughts ──
+  · Memory        Nothing comes to mind.
+  ◆ Intuition     "The integration of information across the brain's networks."  (sure: 70%)
+  · Daydream      …hello… that reminds me of "hello there"  (pushed aside)
+  · Daydream      Out of nowhere: "my dog Bori loves the river"  (pushed aside)
+  ◆ Self-check    Only 70% sure. Let me think it over.
 
-=== slow ===
-  39 · anterior cingulate     conflict check: no conflict detected
-  45 ◆ basal ganglia          admit question: [0.25] from curiosity: Scientific or philosophical angle?
-  50 ◆ basal ganglia          admit answer: [0.91] from reviser: Nobody knows yet. Leading theories include …
-  65 ◆ anterior cingulate     metacognition: confidence 0.85 → stop (confident)
+── thinking it over ──
+   · · · round 1 · · ·
+  ◆ Critic        Wait, it presents one theory (IIT) as if it were settled fact  (serious: 60%)
+  ◆ Curiosity     Are you more interested in the scientific or the philosophical side?  (wants
+                  to ask you)
+  ◆ Reasoning     "Nobody knows yet. The leading scientific theories are global workspace theory
+                  and integrated information theory."  (sure: 85%)
+  ◆ Self-check    That's better. 70% → 85% sure.
+   · · · round 2 · · ·
+  · Critic        Looks fine to me.
+  ◆ Self-check    85% sure now. That will do.
 
-=== after ===
-  70 · cerebellum             predict next input: They will ask a follow-up.
+── deciding ──
+  ◆ Decision      I'll say that.
 
-22 thoughts (8 conscious, 14 unconscious), 50 body and mechanics events hidden | … | confidence 0.85
+── afterwards ──
+  · Expectation   You'll probably say something like: "Which theory has the most evidence?"
+
+16 thoughts: 8 reached awareness, 8 stayed unconscious · thought it over 2 times · 85% sure · 52 body and mechanics events hidden (/body, /full)
 
 ────────────────────────────────────────────────────────────
-rumi> Nobody knows yet. Leading theories include global workspace theory and integrated information theory.
+rumi> Nobody knows yet. The leading scientific theories are global workspace theory and
+integrated information theory.
 ────────────────────────────────────────────────────────────
 ```
 
@@ -134,7 +147,7 @@ for them when you want them:
 | Command | Shows |
 |---|---|
 | `/body` (or `/metabolism`) | chemistry, energy, stress and curiosity now, and what changed in them during the last turn |
-| `/full` | the last turn's complete stream: thoughts, body and mechanics (raw model output, attention weights, memory storage) |
+| `/full` | the last turn's complete technical record: every event with its brain region, salience scores, raw model output, attention weights, memory storage |
 | `/stream full` | show everything every turn; `/stream thoughts` goes back to the default, `/stream off` shows only answers |
 
 Every one of those lines is also stored in rumi's memory as a **thought
