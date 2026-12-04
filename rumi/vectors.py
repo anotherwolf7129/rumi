@@ -13,7 +13,7 @@ from collections import Counter
 
 _STOP = set(
     "a an the and or but if then so of to in on at by for with from as is are was were be been "
-    "being it its this that these those i you he she we they me my your our their do does did "
+    "being one it its this that these those i you he she we they me my your our their do does did "
     "not no yes can could would should will just about what which who whom how why when where".split()
 )
 _WORD = re.compile(r"[a-z0-9가-힣]+")
@@ -21,8 +21,19 @@ _WORD = re.compile(r"[a-z0-9가-힣]+")
 Vector = dict[str, float]
 
 
+def _stem(w: str) -> str:
+    """Very rough stemming so 'dreams', 'dreaming' and 'dreamed' meet at 'dream'."""
+    if len(w) > 5 and w.endswith("ing"):
+        return w[:-3]
+    if len(w) > 4 and w.endswith("ed"):
+        return w[:-2]
+    if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+        return w[:-1]
+    return w
+
+
 def embed(text: str) -> Vector:
-    words = [w for w in _WORD.findall(text.lower()) if w not in _STOP]
+    words = [_stem(w) for w in _WORD.findall(text.lower()) if w not in _STOP]
     if not words:
         return {}
     counts = Counter(words)
@@ -39,4 +50,9 @@ def cosine(a: Vector, b: Vector) -> float:
 
 
 def similarity(x: str, y: str) -> float:
-    return cosine(embed(x), embed(y))
+    a, b = embed(x), embed(y)
+    if not a and not b:
+        # phrases made only of common words, like "how are you"
+        norm = lambda t: " ".join(_WORD.findall(t.lower()))
+        return 1.0 if norm(x) and norm(x) == norm(y) else 0.0
+    return cosine(a, b)

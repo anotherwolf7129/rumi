@@ -1,163 +1,273 @@
 # How rumi thinks
 
-rumi is built on what cognitive science and neuroscience have learned about
-human thinking. No one has a complete theory of the mind yet, so rumi takes
-the parts with the strongest evidence and gives each one a module. This
-document explains each part, the evidence behind it, and where it lives in
-the code.
+rumi is organised like a brain. Each module in `rumi/brain/` is named for a
+region and models what that region does, and `rumi/unconscious/` holds the
+processes that run outside awareness. Every step of every turn is written to
+a thought stream, so you can watch the whole process, conscious and
+unconscious, relevant and irrelevant. The answer is kept separately.
 
-## The thinking cycle
+A caution that runs through this document. Real brain regions are not neat
+modules. Most functions come from networks of regions working together, and
+most regions do several jobs. Each section below says how solid its mapping
+is. **Solid** means the region is well established as central to that
+function. **Partial** means the region is one important part of a wider
+network. **Loose** means the placement is mainly for organisation.
 
-Every input goes through the same loop (see `rumi/mind.py`).
+## A turn, phase by phase
 
 ```
-input
-  │
-  ├─ world model: how surprising was this?  ──► drives (curiosity)
-  ├─ episodic memory: store it, more salient if surprising
-  │
-  ├─ FAST PASS   Recall + Intuition ──► workspace (capacity 4)
-  │              Critic takes one quick look
-  │              monitor: confident and no serious flaw? ──► answer
-  │
-  ├─ SLOW PASS   Critic + Curiosity + Recall ──► workspace
-  │   (repeat)   Reviser integrates the broadcast ──► workspace
-  │              monitor: confident, stalled, or out of budget? ──► answer
-  │
-  ├─ act: best answer, or a clarifying question
-  ├─ remember the reply, predict what comes next
-  └─ every N turns: sleep (replay and consolidate)
+between turns  bloodstream      chemicals drift back toward baseline
+               hypothalamus     homeostasis; sleep if sleep pressure is high
+               spreading act.   activation keeps flowing through the concept graph
+               incubation       works on a question it was unsure about
+perception     thalamus         relays and classifies the input
+               cerebellum       surprise = how far the input was from its prediction
+               amygdala         quick emotional appraisal
+               locus coeruleus  noradrenaline from surprise and arousal
+               hypothalamus     stress → pituitary → ACTH → cortisol
+               VTA              curiosity and novelty dopamine
+               hippocampus      encodes the input as an episode
+               spreading act.   input stimulates concepts, activation spreads
+habit          basal ganglia    a strong habit answers automatically and skips the rest
+fast           hippocampus      recall cued by input and primed concepts
+               temporal cortex  intuitive answer
+               default mode     mind wandering
+               incubation       insights from earlier questions
+               parietal         attention reweights every proposal
+               basal ganglia    gate: winners enter the workspace, losers are suppressed
+               cingulate        one quick conflict check, then metacognition
+slow (repeat)  cingulate        critic looks for flaws
+               VTA              curiosity may want to ask a question
+               hippocampus, DMN more recall and wandering
+               prefrontal       reviser integrates the broadcast
+               cingulate        monitor: confident, stalled, or out of budget?
+action         prefrontal       decide what to say
+after          hippocampus      encode the reply
+               cerebellum       predict the next input
+               hypothalamus     spend energy, raising sleep pressure
 ```
 
-## The parts
+## The thought stream
 
-### 1. Prediction and surprise (`world_model.py`, `drives.py`)
+`rumi/stream.py`. Every region logs to the stream. Each entry has a
+sequence number, phase, region, layer and content.
 
-The brain constantly predicts its input and learns from the error. Thinking
-can be seen as running that model with the input turned off.
+- **◆ conscious** entries are things that entered the global workspace or
+  were deliberate decisions (admissions, broadcasts, metacognition, the
+  decision to speak).
+- **· unconscious** entries are everything else, including thoughts the
+  basal ganglia suppressed before they reached awareness, thoughts that
+  faded out of working memory, primed concepts, chemical changes, and the
+  raw output of every model call (with its prompt stored too).
 
-After each reply rumi predicts what the other person will say next. When the
-real message arrives, the gap between the two is surprise. Surprising inputs
-are stored with higher salience and raise curiosity.
+The CLI prints the stream for every turn and appends it to
+`rumi_thoughts.jsonl`. In code, `Response.thoughts` holds the entries and
+`Response.answer` holds the answer.
 
-Sources. Rao and Ballard (1999), "Predictive coding in the visual cortex,"
-*Nature Neuroscience* 2(1). Friston (2010), "The free-energy principle: a
-unified brain theory?" *Nature Reviews Neuroscience* 11(2). Clark (2013),
-"Whatever next? Predictive brains, situated agents, and the future of
-cognitive science," *Behavioral and Brain Sciences* 36(3).
+## Regions
 
-### 2. Fast and slow thinking (`specialists.py`)
+### Thalamus (`thalamus.py`), partial
 
-Most human thinking is fast and automatic. Slow, effortful reasoning is
-switched on when the fast answer feels uncertain or something seems off.
+Nearly all sensory input passes through the thalamus to the cortex, and it
+helps control how strongly signals get through. rumi's thalamus classifies
+input (question, request, greeting, statement).
+Source. Sherman and Guillery (2002), "The role of the thalamus in the flow of
+information to the cortex," *Philosophical Transactions of the Royal Society
+B* 357(1428).
 
-`Intuition` gives one shot answers with a stated confidence. `Critic` and
-`Reviser` make up the slow path. The slow path only runs when the monitor
-asks for it, so easy questions stay cheap.
+### Amygdala (`amygdala.py`), solid for emotional salience
 
-Sources. Kahneman (2011), *Thinking, Fast and Slow*. Evans and Stanovich
-(2013), "Dual-process theories of higher cognition," *Perspectives on
-Psychological Science* 8(3).
+The amygdala gives a fast, rough emotional appraisal before slower analysis,
+and emotional arousal makes memories stronger. rumi uses word lists and
+punctuation on purpose, to be fast and crude. The appraisal raises
+noradrenaline, makes the episode more salient and can trigger stress.
+Sources. LeDoux (1996), *The Emotional Brain*. McGaugh (2004), "The amygdala
+modulates the consolidation of memories of emotionally arousing
+experiences," *Annual Review of Neuroscience* 27.
 
-### 3. The global workspace (`workspace.py`)
+### Hypothalamus and pituitary (`hypothalamus.py`, `pituitary.py`), solid for the stress axis
 
-Many specialised processes work in parallel without awareness. A few of
-their results win a competition and get broadcast to all the others. Working
-memory holds only about four chunks at once.
+The hypothalamus keeps the body in balance. Under stress it signals the
+pituitary, which releases ACTH, which makes the adrenal glands release
+cortisol (the HPA axis). The pituitary does no thinking itself. In rumi the
+hypothalamus tracks sleep pressure and stress, and the pituitary turns
+stress into cortisol.
+Source. Ulrich-Lai and Herman (2009), "Neural regulation of endocrine and
+autonomic stress responses," *Nature Reviews Neuroscience* 10(6).
 
-rumi's `Workspace` holds four proposals. Every specialist proposes content
-with a salience score. The top four are kept and broadcast, and older
-contents fade each cycle unless they are refreshed.
+### Chemistry (`chemistry.py`)
 
-Sources. Baars (1988), *A Cognitive Theory of Consciousness*. Dehaene and
-Changeux (2011), "Experimental and theoretical approaches to conscious
-processing," *Neuron* 70(2). Cowan (2001), "The magical number 4 in
-short-term memory," *Behavioral and Brain Sciences* 24(1).
+Four neuromodulators act on the whole system and drift back to baseline.
 
-### 4. Two memory systems and sleep (`memory.py`, `sleep.py`)
+| Chemical | Source | Raised by | Effect in rumi |
+|---|---|---|---|
+| dopamine | VTA | novelty, better than expected feedback | stronger curiosity |
+| noradrenaline | locus coeruleus | surprise, arousal | sharper attention (higher gain) |
+| cortisol | adrenal glands via pituitary | threat, bad feedback | above 0.6 cuts a deliberation cycle, above 0.7 cuts a working memory slot |
+| acetylcholine | basal forebrain | uncertainty | memories count for less than fresh thinking |
 
-The hippocampus records specific episodes quickly. The neocortex learns
-general structure slowly. During sleep and rest, episodes are replayed so the
-cortex can absorb them without overwriting what it already knows. Important
-and surprising experiences are replayed first. Memory is reconstructed from
-cues each time, not played back like a recording.
+Sources. Schultz, Dayan and Montague (1997), "A neural substrate of
+prediction and reward," *Science* 275(5306). Aston-Jones and Cohen (2005),
+"An integrative theory of locus coeruleus-norepinephrine function,"
+*Annual Review of Neuroscience* 28. Arnsten (2009), "Stress signalling
+pathways that impair prefrontal cortex structure and function," *Nature
+Reviews Neuroscience* 10(6). Yu and Dayan (2005), "Uncertainty,
+neuromodulation, and attention," *Neuron* 46(4).
 
-`EpisodicMemory` stores every event at once. `SemanticMemory` only changes
-during `sleep`, when episodes are replayed in priority order and distilled
-into beliefs. Beliefs that keep getting support grow more confident. Recall
-in both is cued by similarity to the current thought.
+### Cerebellum (`cerebellum.py`), partial
 
+The cerebellum builds forward models that predict what happens next. This
+is best known for movement, and there is growing evidence for it in thought
+too. rumi's conversational world model lives here, though prediction
+happens across the whole cortex.
+Sources. Wolpert, Miall and Kawato (1998), "Internal models in the
+cerebellum," *Trends in Cognitive Sciences* 2(9). Ito (2008), "Control of
+mental activities by internal models in the cerebellum," *Nature Reviews
+Neuroscience* 9(4). Clark (2013), "Whatever next?" *Behavioral and Brain
+Sciences* 36(3).
+
+### Hippocampus (`hippocampus.py`), solid
+
+The hippocampus records specific episodes quickly and replays them in sleep
+so the cortex can absorb them slowly. Important and surprising episodes are
+replayed first. Recall is cued and reconstructive.
 Sources. McClelland, McNaughton and O'Reilly (1995), "Why there are
 complementary learning systems in the hippocampus and neocortex,"
 *Psychological Review* 102(3). Mattar and Daw (2018), "Prioritized memory
 access explains planning and hippocampal replay," *Nature Neuroscience*
-21(11). Bartlett (1932), *Remembering*.
+21(11).
 
-### 5. Value, reward and curiosity (`drives.py`)
+### Temporal cortex (`temporal.py`), partial for semantics, loose for intuition
 
-Dopamine neurons signal reward prediction error, the gap between what
-happened and what was expected. Curiosity in people and animals seems to
-track learning progress, so attention goes to things that are becoming
-predictable rather than to pure noise.
+The temporal lobes are central to semantic knowledge. rumi stores beliefs
+from sleep and a graph of co-occurring concepts here. Fast intuition sits
+here as pattern completion from stored knowledge, though in reality it
+draws on much of the cortex.
+Source. Lambon Ralph, Jefferies, Patterson and Rogers (2017), "The neural
+and computational bases of semantic cognition," *Nature Reviews
+Neuroscience* 18(1).
 
-When you give rumi feedback (`/good`, `/bad`) it computes a reward
-prediction error against its own confidence. Large errors make that memory
-more salient so it is replayed sooner during sleep. Curiosity rises when
-surprise is falling, and it strengthens the urge to ask questions.
+### Parietal cortex (`parietal.py`), partial
 
-Sources. Schultz, Dayan and Montague (1997), "A neural substrate of
-prediction and reward," *Science* 275(5306). Oudeyer and Kaplan (2007),
-"What is intrinsic motivation? A typology of computational approaches,"
-*Frontiers in Neurorobotics* 1. Damasio (1994), *Descartes' Error*.
+Frontal and parietal regions together steer attention. rumi's parietal
+cortex reweights every proposal by relevance to the input, sharpened by
+noradrenaline gain.
+Source. Corbetta and Shulman (2002), "Control of goal-directed and
+stimulus-driven attention in the brain," *Nature Reviews Neuroscience* 3(3).
 
-### 6. Metacognition (`monitor.py`)
+### Basal ganglia (`basal_ganglia.py`, `unconscious/habits.py`), solid
 
-People track how sure they are and decide when to keep thinking or stop.
-That sense of confidence can be well or badly calibrated.
+The basal ganglia gate which signals get into prefrontal working memory, and
+they are central to forming habits. rumi's gate decides what becomes
+conscious and records everything it suppresses. Habits that are reinforced
+by good feedback eventually answer automatically.
+Sources. Frank, Loughry and O'Reilly (2001), "Interactions between frontal
+cortex and basal ganglia in working memory," *Cognitive, Affective, and
+Behavioral Neuroscience* 1(2). Yin and Knowlton (2006), "The role of the
+basal ganglia in habit formation," *Nature Reviews Neuroscience* 7(6).
 
-The `Monitor` stops deliberation when rumi is confident and no serious flaw
-is found, when confidence stops improving, or when the thinking budget runs
-out. It also learns from feedback whether rumi tends to be overconfident and
-subtracts that bias in the future. `/stats` shows the Brier score.
+### Prefrontal cortex (`prefrontal.py`), solid
 
-Sources. Flavell (1979), "Metacognition and cognitive monitoring,"
-*American Psychologist* 34(10).
+The prefrontal cortex holds goals and a small working memory, and it drives
+deliberate control. With parietal cortex it forms the network most linked
+to the global workspace. rumi's workspace holds about four items, and the
+Reviser does slow reasoning on them.
+Sources. Miller and Cohen (2001), "An integrative theory of prefrontal
+cortex function," *Annual Review of Neuroscience* 24. Dehaene and Changeux
+(2011), "Experimental and theoretical approaches to conscious processing,"
+*Neuron* 70(2). Cowan (2001), "The magical number 4 in short-term memory,"
+*Behavioral and Brain Sciences* 24(1).
 
-### 7. Maps, simulation and analogy (planned)
+### Anterior cingulate (`cingulate.py`), partial
 
-People plan by mentally walking through maps of places and of abstract
-spaces, and they understand new situations by mapping them onto familiar
-ones. rumi does not have these yet. They are the next steps on the roadmap.
+The anterior cingulate responds to conflict and errors and signals that more
+control is needed. rumi's Critic looks for flaws, and the Monitor decides
+whether to keep thinking and learns its own calibration.
+Sources. Botvinick, Braver, Barch, Carter and Cohen (2001), "Conflict
+monitoring and cognitive control," *Psychological Review* 108(3). Flavell
+(1979), "Metacognition and cognitive monitoring," *American Psychologist*
+34(10).
 
-Sources. Tolman (1948), "Cognitive maps in rats and men," *Psychological
-Review* 55(4). Behrens et al. (2018), "What is a cognitive map? Organizing
-knowledge for flexible behavior," *Neuron* 100(2). Gentner (1983),
-"Structure-mapping: a theoretical framework for analogy," *Cognitive Science*
-7(2). Lake, Ullman, Tenenbaum and Gershman (2017), "Building machines that
-learn and think like people," *Behavioral and Brain Sciences* 40.
+### VTA (`vta.py`), solid for reward error, loose for questions
+
+Dopamine neurons signal reward prediction error. Curiosity seems to track
+learning progress. Turning curiosity into a question is placed here for
+organisation, though it needs prefrontal cortex too.
+Sources. Schultz, Dayan and Montague (1997), above. Oudeyer and Kaplan
+(2007), "What is intrinsic motivation? A typology of computational
+approaches," *Frontiers in Neurorobotics* 1.
+
+### Locus coeruleus and basal forebrain (`locus_coeruleus.py`, `basal_forebrain.py`), solid
+
+These small nuclei release noradrenaline and acetylcholine across the
+cortex. Sources are in the chemistry table above.
+
+### Default mode network (`default_mode.py`), partial
+
+When attention relaxes, a network of regions becomes active and the mind
+drifts. rumi's wandering follows primed concepts and random memories. These
+thoughts are usually suppressed, but they are still recorded. With
+`--daydream` the model also produces a free association each turn.
+Sources. Raichle et al. (2001), "A default mode of brain function,"
+*PNAS* 98(2). Christoff et al. (2009), "Experience sampling during fMRI
+reveals default network and executive system contributions to mind
+wandering," *PNAS* 106(21).
+
+## The unconscious layer (`rumi/unconscious/`)
+
+Most of rumi already runs unconsciously, because only workspace contents are
+conscious. These modules add processing that continues without attention.
+
+**Spreading activation** (`spreading.py`). Activating a concept partly
+activates its neighbours, and that activation spreads and fades. This
+primes recall and feeds mind wandering. Collins and Loftus (1975), "A
+spreading-activation theory of semantic processing," *Psychological
+Review* 82(6).
+
+**Incubation** (`incubation.py`). Questions answered with low confidence
+keep being worked on between turns. A clearly better answer returns as an
+insight. Sio and Ormerod (2009), "Does incubation enhance problem solving?
+A meta-analytic review," *Psychological Bulletin* 135(1).
+
+**Habits** (`habits.py`). See basal ganglia above.
+
+**Suppressed thoughts** are recorded by the basal ganglia gate. They
+show processing that shaped nothing consciously, the way people respond to
+things they never consciously perceived. Weiskrantz (1986), *Blindsight*.
 
 ## What is borrowed and what is rumi's own
 
-Right now every specialist that needs language uses a large language model
-through the `Backend` interface. The architecture around it (workspace,
-memory systems, sleep, drives, monitor, world model) is rumi's own. The
-point of the `Backend` interface is that each specialist can later be
-replaced by something rumi learns itself.
+Specialists that need language (intuition, critic, reviser, curiosity,
+prediction, consolidation, incubation, daydreaming) call a language model
+through the `Backend` interface. The rest is rumi's own code: the stream,
+chemistry, appraisal, attention, gating, memory systems, spreading
+activation, habits, homeostasis and metacognition. Each language specialist
+can later be replaced by a model rumi learns itself.
+
+## Cost per turn
+
+| Situation | Model calls |
+|---|---|
+| habit fires | 1 (prediction) |
+| confident answer | 3 (intuition, quick check, prediction) |
+| each deliberation cycle | up to 3 more (critic, curiosity, reviser) |
+| incubating a problem | +1 between turns |
+| `--daydream` | +1 |
+| sleep | 1 per 40 episodes |
 
 ## Roadmap
 
-1. **Now.** Architecture around a language model, with memory that persists
-   and consolidates, deliberation that is controlled by confidence, and
-   calibration from feedback.
-2. **Learned embeddings.** Replace the bag of words similarity in
-   `vectors.py` with real embeddings so recall works by meaning.
-3. **Simulation.** Let the Reviser imagine consequences before answering,
-   using the world model to roll a plan forward and score it.
-4. **Cognitive maps.** Organise semantic memory as a graph of concepts and
-   relations, and add an `Analogy` specialist that maps new problems onto
-   known structures.
-5. **Learning in its own world.** Add a small simulated environment where
-   rumi acts, predicts and gets rewards, and train small models for the
-   world model and value signals instead of borrowing them.
-6. **Swap the specialists.** Replace language model specialists one at a
-   time with models trained in step 5, and compare.
+1. **Now.** Brain-region architecture around a language model, with a full
+   thought stream.
+2. **Learned embeddings** in place of word overlap, so similarity works by
+   meaning.
+3. **Simulation.** The prefrontal cortex uses the cerebellum's world model
+   to imagine the results of an answer before giving it.
+4. **Cognitive maps.** Hippocampal maps of concepts and relations, plus an
+   analogy process. Behrens et al. (2018), "What is a cognitive map?"
+   *Neuron* 100(2). Gentner (1983), "Structure-mapping," *Cognitive Science*
+   7(2).
+5. **A world of its own.** A small environment where rumi acts, predicts
+   and is rewarded, used to train small models for the cerebellum, VTA and
+   amygdala.
+6. **Swap the specialists** one at a time for trained models and compare.
