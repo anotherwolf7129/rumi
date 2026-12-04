@@ -1,15 +1,21 @@
-"""The Mind runs one thinking cycle per input.
+"""The Mind wires the brain regions together and runs one turn of thinking.
 
-1. Perceive. Compare the input with the world model's prediction (surprise).
-2. Encode the input as an episode, more salient if it was surprising.
-3. Fast pass. Recall and Intuition compete for the workspace.
-4. The monitor checks confidence. If it is high enough and one quick critic
-   pass finds nothing serious, answer now.
-5. Otherwise deliberate. Critic, Curiosity and Recall respond to the
-   broadcast, the Reviser integrates them, and the monitor checks again,
-   until rumi is confident, stops improving, or runs out of budget.
-6. Act, remember the reply, and predict what comes next.
-7. Every so often, sleep and consolidate.
+Phases of a turn, all recorded in the thought stream:
+
+between turns  chemicals drift back, homeostasis, activation keeps spreading,
+               incubation works on unsolved problems, sleep if tired
+perception     thalamus relays, cerebellum measures surprise, amygdala
+               appraises, locus coeruleus and HPA axis respond, the
+               hippocampus encodes, activation spreads from the input
+habit          basal ganglia check for an automatic response
+fast           recall, intuition, mind wandering and insights compete for
+               the workspace; one quick conflict check
+slow           critic, curiosity and recall respond to the broadcast, the
+               prefrontal reviser integrates, the monitor decides when to stop
+action         choose what to say
+after          remember the reply, predict what comes next, spend energy
+
+The answer is returned separately from the stream.
 """
 
 from __future__ import annotations
@@ -18,82 +24,115 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .backends import Backend
-from .drives import Drives
-from .memory import EpisodicMemory, SemanticMemory
-from .monitor import Monitor
-from .sleep import SleepReport, sleep
-from .specialists import Context, Critic, Curiosity, Intuition, Recall, Reviser
-from .workspace import Proposal, Workspace
-from .world_model import WorldModel
+from .backends import Backend, LoggedBackend
+from .brain.amygdala import Amygdala
+from .brain.basal_forebrain import BasalForebrain
+from .brain.basal_ganglia import BasalGanglia
+from .brain.cerebellum import Cerebellum
+from .brain.chemistry import Chemistry
+from .brain.cingulate import Critic, Monitor
+from .brain.default_mode import MindWandering
+from .brain.hippocampus import EpisodicMemory, Recall, SleepReport, replay
+from .brain.hypothalamus import Hypothalamus
+from .brain.locus_coeruleus import LocusCoeruleus
+from .brain.parietal import Parietal
+from .brain.pituitary import Pituitary
+from .brain.prefrontal import Reviser, Workspace
+from .brain.temporal import ConceptGraph, Intuition, SemanticMemory
+from .brain.thalamus import Thalamus
+from .brain.vta import VTA, Curiosity
+from .core import Context, Proposal, Specialist
+from .stream import Stream, Thought, render_events
+from .unconscious.habits import Habits
+from .unconscious.incubation import Incubator
+from .unconscious.spreading import Activation
+from .vectors import similarity
 
 
 @dataclass
 class Response:
-    text: str
-    kind: str  # "answer" or "question"
+    answer: str
+    kind: str  # "answer", "question" or "habit"
     confidence: float
     cycles: int
     stop_reason: str
     surprise: float
-    trace: list[list[dict]] = field(default_factory=list)
+    thoughts: list[Thought] = field(default_factory=list)
+    insights: list[dict] = field(default_factory=list)
 
-    def explain(self) -> str:
-        lines = [
-            f"surprise {self.surprise:.2f} | deliberation cycles {self.cycles} | stopped: {self.stop_reason} | confidence {self.confidence:.2f}"
-        ]
-        for i, b in enumerate(self.trace):
-            lines.append(f"broadcast {i}:")
-            for p in b:
-                lines.append(f"  {p['kind']:<9} {p['source']:<9} {p['salience']:.2f}  {p['content']}")
-        return "\n".join(lines)
+    @property
+    def text(self) -> str:
+        return self.answer
 
+    def thought_stream(self, show_prompts: bool = False) -> str:
+        return render_events(self.thoughts, show_prompts=show_prompts)
 
-def best_exists(ws: Workspace) -> bool:
-    return ws.best_answer() is not None
-
-
-def _worst(proposals: list[Proposal]) -> float:
-    return max((p.meta.get("severity", 0.0) for p in proposals if p.kind == "critique"), default=0.0)
+    def summary(self) -> str:
+        c = sum(1 for t in self.thoughts if t.layer == "conscious")
+        return (
+            f"{len(self.thoughts)} thoughts ({c} conscious, {len(self.thoughts) - c} unconscious) | "
+            f"surprise {self.surprise:.2f} | deliberation cycles {self.cycles} | stopped: {self.stop_reason} | "
+            f"confidence {self.confidence:.2f}"
+        )
 
 
 class Mind:
-    def __init__(
-        self,
-        backend: Backend,
-        *,
-        episodic: EpisodicMemory | None = None,
-        semantic: SemanticMemory | None = None,
-        drives: Drives | None = None,
-        monitor: Monitor | None = None,
-        world: WorldModel | None = None,
-        workspace_capacity: int = 4,
-        sleep_every: int = 20,
-    ):
-        self.backend = backend
-        self.episodic = episodic or EpisodicMemory()
-        self.semantic = semantic or SemanticMemory()
-        self.drives = drives or Drives()
-        self.monitor = monitor or Monitor()
-        self.world = world or WorldModel()
-        self.workspace = Workspace(capacity=workspace_capacity)
-        self.sleep_every = sleep_every
-        self.turns = 0
+    def __init__(self, backend: Backend, *, daydream: bool = False, **state):
+        self.backend = LoggedBackend(backend)
+        # memory and slow-changing state
+        self.episodic: EpisodicMemory = state.get("episodic") or EpisodicMemory()
+        self.semantic: SemanticMemory = state.get("semantic") or SemanticMemory()
+        self.graph: ConceptGraph = state.get("graph") or ConceptGraph()
+        self.activation: Activation = state.get("activation") or Activation()
+        self.chem: Chemistry = state.get("chem") or Chemistry()
+        self.vta: VTA = state.get("vta") or VTA()
+        self.monitor: Monitor = state.get("monitor") or Monitor()
+        self.cerebellum: Cerebellum = state.get("cerebellum") or Cerebellum()
+        self.hypothalamus: Hypothalamus = state.get("hypothalamus") or Hypothalamus()
+        self.habits: Habits = state.get("habits") or Habits()
+        self.incubator: Incubator = state.get("incubator") or Incubator()
+        self.turns: int = state.get("turns", 0)
+        # regions without lasting state
+        self.workspace = Workspace()
+        self.thalamus = Thalamus()
+        self.amygdala = Amygdala()
+        self.pituitary = Pituitary()
+        self.lc = LocusCoeruleus()
+        self.basal_forebrain = BasalForebrain()
+        self.parietal = Parietal()
+        self.bg = BasalGanglia()
         self.recall = Recall()
         self.intuition = Intuition()
+        self.wandering = MindWandering(daydream=daydream)
         self.critic = Critic()
         self.curiosity = Curiosity()
         self.reviser = Reviser()
-        self._last_raw_conf: float | None = None
-        self._last_reply_id: int | None = None
+        self._last: dict | None = None
 
-    # ---- thinking -------------------------------------------------------
+    # ------------------------------------------------------------------ turn
 
     def step(self, text: str) -> Response:
-        surprise = self.world.observe(text)
-        self.drives.observe_surprise(surprise)
+        s = Stream()
+        self.backend.stream = s
+        self.backend.calls = 0
+
+        s.set_phase("between turns")
+        self._background(s)
+
+        s.set_phase("perception")
+        self.thalamus.relay(text, s)
+        surprise = self.cerebellum.observe(text, s)
+        app = self.amygdala.appraise(text, s)
+        self.lc.respond(surprise, app.arousal, self.chem, s)
+        stress = 0.6 * app.threat + 0.2 * max(0.0, -app.valence)
+        if stress > 0:
+            self.hypothalamus.sense_stress(stress, self.pituitary, self.chem, s, "emotional appraisal")
+        self.vta.observe_surprise(surprise, self.chem, s)
         prior = self._dialogue(6)
-        ep = self.episodic.add("user", text, salience=0.4 + 0.6 * surprise, surprise=surprise)
+        ep = self.episodic.encode("user", text, s, salience=0.3 + 0.4 * surprise + 0.3 * app.arousal, surprise=surprise)
+        self.graph.add_text(text)
+        self.activation.stimulate(text, 0.8, s, "input")
+        self.activation.spread(self.graph, s, steps=1)
 
         self.workspace.clear()
         ctx = Context(
@@ -101,103 +140,176 @@ class Mind:
             workspace=self.workspace,
             episodic=self.episodic,
             semantic=self.semantic,
-            drives=self.drives,
+            chem=self.chem,
+            vta=self.vta,
+            activation=self.activation,
+            stream=s,
             transcript=self._render(prior),
             exclude_ids={e.id for e in prior} | {ep.id},
         )
+        insights = self.incubator.take_insights()
 
-        # Fast pass
-        self.workspace.compete(self.recall.propose(ctx, self.backend) + self.intuition.propose(ctx, self.backend))
+        s.set_phase("habit")
+        habit = self.habits.match(text, s)
+        if habit:
+            s.conscious("basal ganglia (habits)", "automatic response", f"habit fires, skipping deliberation: {habit.response[:160]}")
+            return self._finish(s, ctx, text, habit.response, "habit", habit.strength, habit.strength, 0, "habit", surprise, insights)
+
+        s.set_phase("fast")
+        cort = self.chem["cortisol"]
+        self.workspace.capacity = self.workspace.base_capacity - (1 if cort > 0.7 else 0)
+        if self.workspace.capacity < self.workspace.base_capacity:
+            s.log("prefrontal cortex", "stress effect", f"high cortisol ({cort:.2f}) narrows working memory to {self.workspace.capacity} slots")
+        gain = self.lc.gain(self.chem, s)
+        fast = self._gather([self.recall, self.intuition, self.wandering], ctx)
+        for ins in insights:
+            rel = similarity(ins["question"] + " " + ins["insight"], text)
+            fast.append(Proposal("incubation", "incubation", "insight", f"Insight about earlier question '{ins['question'][:80]}': {ins['insight']}", 0.45 + 0.5 * rel))
+            s.log("incubation", "insight surfaces", ins["insight"])
+        self._compete(fast, ctx, gain)
         raw, conf = self._confidence()
-        prev = None
-        cycle = 0
-        worst = 0.0
-        keep, reason = self.monitor.decide(cycle, conf, prev, worst)
+        self.basal_forebrain.signal_uncertainty(conf, self.chem, s)
 
-        # A quick look at a confident gut answer, the way slow thinking lazily
-        # monitors fast thinking. Only a serious problem wakes up deliberation.
+        budget = self.monitor.max_cycles - (1 if cort > 0.6 else 0) - (1 if self.hypothalamus.energy < 0.3 else 0)
+        budget = max(1, budget)
+        if budget < self.monitor.max_cycles:
+            s.log("anterior cingulate", "thinking budget", f"reduced to {budget} cycles (cortisol {cort:.2f}, energy {self.hypothalamus.energy:.2f})")
+        cycle, prev, worst = 0, None, 0.0
+        keep, reason = self.monitor.decide(cycle, conf, prev, worst, budget)
         checked = False
-        if not keep and best_exists(self.workspace) and self.monitor.check_fast:
-            new = self.critic.propose(ctx, self.backend)
-            self.workspace.compete(new)
-            worst = _worst(new)
-            checked = True
-            keep, reason = self.monitor.decide(cycle, conf, prev, worst)
+        if not keep and self.workspace.best_answer() and self.monitor.check_fast:
+            new = self._gather([self.critic], ctx)
+            self._compete(new, ctx, gain)
+            worst, checked = _worst(new), True
+            keep, reason = self.monitor.decide(cycle, conf, prev, worst, budget)
+        s.conscious("anterior cingulate", "metacognition", f"confidence {conf:.2f} → {'keep thinking' if keep else 'answer now'} ({reason})")
 
-        # Slow pass
+        s.set_phase("slow")
         while keep:
             cycle += 1
-            skip_critic = checked and cycle == 1
-            new = (
-                ([] if skip_critic else self.critic.propose(ctx, self.backend))
-                + self.curiosity.propose(ctx, self.backend)
-                + self.recall.propose(ctx, self.backend)
-            )
-            self.workspace.compete(new)
-            if not skip_critic:
+            s.log("prefrontal cortex", "deliberation", f"cycle {cycle} of at most {budget}")
+            skip = checked and cycle == 1
+            new = self._gather(([] if skip else [self.critic]) + [self.curiosity, self.recall, self.wandering], ctx)
+            self._compete(new, ctx, gain)
+            if not skip:
                 worst = _worst(new)
-            keep, reason = self.monitor.decide(cycle, conf, prev, worst)
+            keep, reason = self.monitor.decide(cycle, conf, prev, worst, budget)
             if not keep:
+                s.conscious("anterior cingulate", "metacognition", f"confidence {conf:.2f} → stop ({reason})")
                 break
-            self.workspace.compete(self.reviser.propose(ctx, self.backend))
+            self._compete(self._gather([self.reviser], ctx), ctx, gain)
             prev = conf
             raw, conf = self._confidence()
+            self.basal_forebrain.signal_uncertainty(conf, self.chem, s)
+            s.conscious("anterior cingulate", "metacognition", f"confidence {prev:.2f} → {conf:.2f}")
 
-        # Act
+        s.set_phase("action")
         best = self.workspace.best_answer()
         questions = self.workspace.of_kind("question")
         q = max(questions, key=lambda p: p.salience) if questions else None
         if q and (best is None or (conf < self.monitor.threshold and q.salience >= 0.5)):
-            out, kind = q.content, "question"
+            answer, kind = q.content, "question"
         elif best:
-            out, kind = best.content, "answer"
+            answer, kind = best.content, "answer"
         else:
-            out, kind = "I don't know yet.", "answer"
-
+            answer, kind = "I don't know yet.", "answer"
         if worst >= 0.5:
-            crit = max(self.workspace.of_kind("critique") or [Proposal("", "", "", 0)], key=lambda p: p.meta.get("severity", 0))
-            if crit.content:
-                self.episodic.add("thought", f"Doubt about my answer: {crit.content}", salience=0.3 + 0.5 * worst)
-        reply = self.episodic.add("rumi", out, salience=0.4)
-        self._last_reply_id = reply.id
-        self._last_raw_conf = raw
+            crit = max(self.workspace.of_kind("critique"), key=lambda p: p.meta.get("severity", 0), default=None)
+            if crit:
+                self.episodic.encode("thought", f"Doubt about my answer: {crit.content}", s, salience=0.3 + 0.5 * worst)
+        if kind == "answer" and conf < self.monitor.threshold:
+            self.incubator.add(text, answer, conf, s)
+        return self._finish(s, ctx, text, answer, kind, raw, conf, cycle, reason, surprise, insights)
 
-        self.world.predict(self._render(self._dialogue(6)), self.backend)
+    def _finish(self, s, ctx, text, answer, kind, raw, conf, cycles, reason, surprise, insights) -> Response:
+        s.conscious("prefrontal cortex", f"decide to say ({kind})", answer)
+        s.set_phase("after")
+        reply = self.episodic.encode("rumi", answer, s, salience=0.4)
+        self.graph.add_text(answer, weight=0.5)
+        self.activation.stimulate(answer, 0.3, s, "own reply")
+        self.cerebellum.predict(self._render(self._dialogue(6)), self.backend, s)
+        self.hypothalamus.spend(self.backend.calls, s)
         self.turns += 1
-        if self.sleep_every and self.turns % self.sleep_every == 0:
-            self.sleep()
+        self._last = {"input": text, "answer": answer, "raw": raw, "reply_id": reply.id}
+        self.backend.stream = None
+        return Response(answer, kind, conf, cycles, reason, surprise, list(s.events), insights)
 
-        return Response(
-            text=out,
-            kind=kind,
-            confidence=conf,
-            cycles=cycle,
-            stop_reason=reason,
-            surprise=surprise,
-            trace=[
-                [{"kind": p.kind, "source": p.source, "salience": round(p.salience, 3), "content": p.short()} for p in b]
-                for b in self.workspace.broadcasts
-            ],
-        )
+    # ------------------------------------------------------------ background
 
-    def feedback(self, outcome: float) -> float:
-        """Tell rumi how its last reply went (1 good, 0 bad). Returns the reward prediction error."""
-        if self._last_raw_conf is None:
-            return 0.0
+    def _background(self, s: Stream) -> None:
+        self.chem.drift(s)
+        self.hypothalamus.tick(s)
+        self.activation.spread(self.graph, s, steps=1)
+        self.incubator.incubate(self.backend, self.semantic, s)
+        if self.hypothalamus.needs_sleep():
+            s.log("hypothalamus", "sleep pressure", "too tired, falling asleep before answering")
+            self._sleep(s)
+
+    def idle(self) -> Stream:
+        """Let time pass with no input: background processes only."""
+        s = Stream()
+        s.set_phase("idle")
+        self.backend.stream = s
+        self._background(s)
+        self.backend.stream = None
+        return s
+
+    def sleep(self) -> tuple[SleepReport, Stream]:
+        s = Stream()
+        s.set_phase("sleep")
+        self.backend.stream = s
+        r = self._sleep(s)
+        self.backend.stream = None
+        return r, s
+
+    def _sleep(self, s: Stream) -> SleepReport:
+        r = replay(self.episodic, self.semantic, self.graph, self.backend, s)
+        self.hypothalamus.rest(s)
+        self.activation.levels = {}
+        s.log("spreading activation", "reset", "activation cleared during sleep")
+        s.log("hippocampus", "sleep summary", f"replayed {r.replayed}, {len(r.beliefs)} beliefs written, {r.forgotten} forgotten")
+        return r
+
+    # -------------------------------------------------------------- feedback
+
+    def feedback(self, outcome: float) -> tuple[float, Stream]:
+        """Tell rumi how its last reply went (1 good, 0 bad)."""
+        s = Stream()
+        s.set_phase("feedback")
+        if not self._last:
+            s.log("VTA", "feedback", "nothing to give feedback on")
+            return 0.0, s
         outcome = max(0.0, min(1.0, outcome))
-        self.monitor.calibrate(self._last_raw_conf, outcome)
-        rpe = self.drives.reward(outcome, self.monitor.adjust(self._last_raw_conf))
+        raw = self._last["raw"]
+        self.monitor.calibrate(raw, outcome)
+        s.log("anterior cingulate", "calibration", f"stated {raw:.2f}, outcome {outcome:.2f}, confidence bias now {self.monitor.bias:+.2f}")
+        rpe = self.vta.reward(outcome, self.monitor.adjust(raw), self.chem, s)
+        if outcome < 0.5:
+            self.hypothalamus.sense_stress(0.3 * (1 - outcome), self.pituitary, self.chem, s, "negative feedback")
+        self.habits.reinforce(self._last["input"], self._last["answer"], outcome, s)
         for e in self.episodic.episodes:
-            if e.id == self._last_reply_id:
+            if e.id == self._last["reply_id"]:
                 e.salience = min(1.0, e.salience + 0.5 * abs(rpe))
-                verdict = "worked" if outcome >= 0.5 else "was wrong or unhelpful"
-                self.episodic.add("thought", f"My reply \"{e.text[:200]}\" {verdict}.", salience=0.5 + 0.5 * abs(rpe))
-        return rpe
+        verdict = "worked" if outcome >= 0.5 else "was wrong or unhelpful"
+        self.episodic.encode("thought", f"My reply \"{self._last['answer'][:200]}\" {verdict}.", s, salience=0.5 + 0.5 * abs(rpe))
+        return rpe, s
 
-    def sleep(self) -> SleepReport:
-        return sleep(self.episodic, self.semantic, self.backend)
+    # --------------------------------------------------------------- helpers
 
-    # ---- helpers --------------------------------------------------------
+    def _gather(self, specialists: list[Specialist], ctx: Context) -> list[Proposal]:
+        out: list[Proposal] = []
+        for sp in specialists:
+            for p in sp.propose(ctx, self.backend):
+                if p.kind in ("wandering", "recall") and p.content in ctx.seen:
+                    continue  # the same association again adds nothing new
+                ctx.seen.add(p.content)
+                ctx.stream.log(p.region, f"{p.source} proposes {p.kind}", f"[{p.salience:.2f}] {p.content}")
+                out.append(p)
+        return out
+
+    def _compete(self, proposals: list[Proposal], ctx: Context, gain: float) -> None:
+        self.parietal.attend(proposals, ctx, gain)
+        self.bg.gate(self.workspace, proposals, ctx.stream)
 
     def _confidence(self) -> tuple[float, float]:
         best = self.workspace.best_answer()
@@ -212,21 +324,30 @@ class Mind:
     def _render(eps) -> str:
         return "\n".join(f"{'Them' if e.kind == 'user' else 'Me'}: {e.text}" for e in eps)
 
-    # ---- persistence ----------------------------------------------------
+    # ----------------------------------------------------------- persistence
+
+    _PARTS = {
+        "episodic": EpisodicMemory,
+        "semantic": SemanticMemory,
+        "graph": ConceptGraph,
+        "activation": Activation,
+        "chem": Chemistry,
+        "vta": VTA,
+        "monitor": Monitor,
+        "cerebellum": Cerebellum,
+        "hypothalamus": Hypothalamus,
+        "habits": Habits,
+        "incubator": Incubator,
+    }
 
     def state(self) -> dict:
-        return {
-            "version": 1,
-            "turns": self.turns,
-            "episodic": self.episodic.to_dict(),
-            "semantic": self.semantic.to_dict(),
-            "drives": self.drives.to_dict(),
-            "monitor": self.monitor.to_dict(),
-            "world": self.world.to_dict(),
-        }
+        d = {"version": 2, "turns": self.turns}
+        for name in self._PARTS:
+            d[name] = getattr(self, name).to_dict()
+        return d
 
     def save(self, path: str | Path) -> None:
-        Path(path).write_text(json.dumps(self.state(), ensure_ascii=False, indent=1))
+        Path(path).write_text(json.dumps(self.state(), ensure_ascii=False))
 
     @classmethod
     def load(cls, path: str | Path, backend: Backend, **kwargs) -> "Mind":
@@ -234,14 +355,11 @@ class Mind:
         if not p.exists():
             return cls(backend, **kwargs)
         d = json.loads(p.read_text())
-        m = cls(
-            backend,
-            episodic=EpisodicMemory.from_dict(d["episodic"]),
-            semantic=SemanticMemory.from_dict(d["semantic"]),
-            drives=Drives.from_dict(d["drives"]),
-            monitor=Monitor.from_dict(d["monitor"]),
-            world=WorldModel.from_dict(d["world"]),
-            **kwargs,
-        )
-        m.turns = d.get("turns", 0)
-        return m
+        if d.get("version") != 2:
+            raise ValueError(f"{path} was saved by an older rumi; move it aside to start fresh")
+        state = {name: klass.from_dict(d[name]) for name, klass in cls._PARTS.items() if name in d}
+        return cls(backend, turns=d.get("turns", 0), **state, **kwargs)
+
+
+def _worst(proposals: list[Proposal]) -> float:
+    return max((p.meta.get("severity", 0.0) for p in proposals if p.kind == "critique"), default=0.0)

@@ -1,37 +1,60 @@
 """Talk to rumi in the terminal.
 
+By default every thought is shown, conscious (◆) and unconscious (·), and
+the answer is printed separately underneath. Every turn's full stream is
+also appended to a JSONL log.
+
 Commands:
-  /trace        toggle showing the workspace broadcasts for each reply
-  /good /bad    give feedback on the last reply
-  /sleep        consolidate memories now
-  /beliefs      list what rumi has come to believe
-  /recall TEXT  show memories cued by TEXT
-  /stats        drives and calibration
+  /stream       toggle showing the thought stream
+  /prompts      toggle showing the full prompt behind each model call
+  /good /bad    feedback on the last reply
+  /idle         let time pass (background processes only)
+  /sleep        sleep now: replay and consolidate
+  /beliefs      what rumi has come to believe
+  /recall TEXT  memories cued by TEXT
+  /stats        chemistry, body state, habits, incubation
   /quit         save and exit
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from pathlib import Path
 
 from .mind import Mind
+from .stream import Stream
+
+
+def _log(path: Path, kind: str, payload: dict) -> None:
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"type": kind, **payload}, ensure_ascii=False) + "\n")
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="rumi", description="A cognitive architecture modeled on how humans think.")
+    ap = argparse.ArgumentParser(prog="rumi", description="A cognitive architecture modeled on the human brain.")
     ap.add_argument("--state", default="rumi_state.json", help="where rumi keeps its memory")
+    ap.add_argument("--log", default="rumi_thoughts.jsonl", help="where every thought is logged")
     ap.add_argument("--model", default=None, help="Claude model id (default: $RUMI_MODEL or claude-sonnet-5-5)")
-    ap.add_argument("--trace", action="store_true", help="show the workspace for each reply")
-    ap.add_argument("--no-predict", action="store_true", help="turn off the world model's predictions (fewer API calls)")
+    ap.add_argument("--quiet", action="store_true", help="hide the thought stream (it is still logged)")
+    ap.add_argument("--prompts", action="store_true", help="show the full prompt behind each model call")
+    ap.add_argument("--daydream", action="store_true", help="let the default mode network daydream (one extra call per turn)")
+    ap.add_argument("--no-predict", action="store_true", help="turn off the cerebellum's predictions (one fewer call per turn)")
     args = ap.parse_args(argv)
 
     from .backends import AnthropicBackend
 
-    mind = Mind.load(args.state, AnthropicBackend(model=args.model))
-    mind.world.enabled = not args.no_predict
-    trace = args.trace
-    print("rumi is awake. Type /quit to save and exit, /trace to watch it think.")
+    mind = Mind.load(args.state, AnthropicBackend(model=args.model), daydream=args.daydream)
+    mind.cerebellum.enabled = not args.no_predict
+    log = Path(args.log)
+    show, prompts = not args.quiet, args.prompts
+    print("rumi is awake. ◆ = conscious, · = unconscious. /help for commands.")
+
+    def dump(stream: Stream, label: str) -> None:
+        _log(log, label, {"thoughts": stream.to_list()})
+        if show:
+            print(stream.render(show_prompts=prompts))
 
     while True:
         try:
@@ -45,15 +68,22 @@ def main(argv: list[str] | None = None) -> int:
             cmd, _, rest = line.partition(" ")
             if cmd == "/quit":
                 break
-            elif cmd == "/trace":
-                trace = not trace
-                print(f"trace {'on' if trace else 'off'}")
+            elif cmd == "/stream":
+                show = not show
+                print(f"thought stream {'shown' if show else 'hidden'}")
+            elif cmd == "/prompts":
+                prompts = not prompts
+                print(f"prompts {'shown' if prompts else 'hidden'}")
             elif cmd in ("/good", "/bad"):
-                rpe = mind.feedback(1.0 if cmd == "/good" else 0.0)
+                rpe, s = mind.feedback(1.0 if cmd == "/good" else 0.0)
+                dump(s, "feedback")
                 print(f"noted (reward prediction error {rpe:+.2f})")
+            elif cmd == "/idle":
+                dump(mind.idle(), "idle")
             elif cmd == "/sleep":
-                r = mind.sleep()
-                print(f"replayed {r.replayed} episodes, forgot {r.forgotten}")
+                r, s = mind.sleep()
+                dump(s, "sleep")
+                print(f"slept: replayed {r.replayed}, forgot {r.forgotten}")
                 for b in r.beliefs:
                     print(f"  + {b}")
             elif cmd == "/beliefs":
@@ -62,28 +92,41 @@ def main(argv: list[str] | None = None) -> int:
                 if not mind.semantic.beliefs:
                     print("  (none yet, try /sleep)")
             elif cmd == "/recall":
-                for b, s in mind.semantic.recall(rest):
-                    print(f"  belief  {s:.2f}  {b.text}")
-                for e, s in mind.episodic.recall(rest):
-                    print(f"  {e.kind:<7} {s:.2f}  {e.text}")
+                for b, sc in mind.semantic.recall(rest):
+                    print(f"  belief  {sc:.2f}  {b.text}")
+                for e, sc in mind.episodic.recall(rest):
+                    print(f"  {e.kind:<7} {sc:.2f}  {e.text}")
             elif cmd == "/stats":
-                d = mind.drives
-                print(f"  curiosity {d.curiosity:.2f} | last surprise {d.surprise:.2f} | last RPE {d.last_rpe:+.2f}")
+                h = mind.hypothalamus
+                print(f"  chemistry: {mind.chem.describe()}")
+                print(f"  body: energy {h.energy:.2f}, sleep pressure {h.sleep_pressure:.2f}, stress {h.stress:.2f}")
+                print(f"  curiosity {mind.vta.curiosity:.2f} | last RPE {mind.vta.last_rpe:+.2f}")
                 br = mind.monitor.brier()
                 print(f"  confidence bias {mind.monitor.bias:+.2f} | Brier {'n/a' if br is None else f'{br:.3f}'}")
-                print(f"  episodes {len(mind.episodic.episodes)} | beliefs {len(mind.semantic.beliefs)}")
+                print(f"  episodes {len(mind.episodic.episodes)} | beliefs {len(mind.semantic.beliefs)} | concepts {len(mind.graph.edges)}")
+                print(f"  habits {len(mind.habits.habits)} | incubating {len(mind.incubator.problems)}")
+                top = ", ".join(f"{t} {v:.2f}" for t, v in mind.activation.top(8))
+                print(f"  primed: {top or '(nothing)'}")
             else:
                 print(__doc__)
+            mind.save(args.state)
             continue
 
         r = mind.step(line)
-        if trace:
-            print(r.explain())
-        print(f"\nrumi> {r.text}")
+        _log(log, "turn", {"input": line, "answer": r.answer, "kind": r.kind, "confidence": r.confidence,
+                           "thoughts": [t.__dict__ for t in r.thoughts]})
+        if show:
+            print(r.thought_stream(show_prompts=prompts))
+            print("\n" + r.summary())
+        for ins in r.insights:
+            print(f"\n(insight about an earlier question) {ins['insight']}")
+        print("\n" + "─" * 60)
+        print(f"rumi> {r.answer}")
+        print("─" * 60)
         mind.save(args.state)
 
     mind.save(args.state)
-    print(f"saved to {args.state}")
+    print(f"saved to {args.state}, thoughts logged to {args.log}")
     return 0
 
 

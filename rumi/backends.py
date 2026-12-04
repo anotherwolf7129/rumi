@@ -58,7 +58,36 @@ class ScriptedBackend:
         return self.handler(role, prompt, system)
 
 
-_ROLE_RE = re.compile(r"^\[role:([a-z_]+)\]")
+ROLE_REGION = {
+    "intuition": "temporal cortex",
+    "critic": "anterior cingulate",
+    "reviser": "prefrontal cortex",
+    "curiosity": "VTA",
+    "predict": "cerebellum",
+    "consolidate": "hippocampus",
+    "incubate": "incubation",
+    "daydream": "default mode network",
+}
+
+
+class LoggedBackend:
+    """Wraps a backend so every call and its raw output go into the thought stream."""
+
+    def __init__(self, inner: Backend):
+        self.inner = inner
+        self.stream = None
+        self.calls = 0
+
+    def complete(self, prompt: str, *, system: str = "", max_tokens: int = 1024) -> str:
+        role = role_of(system)
+        out = self.inner.complete(prompt, system=system, max_tokens=max_tokens)
+        self.calls += 1
+        if self.stream is not None:
+            self.stream.log(ROLE_REGION.get(role, role), f"raw {role} output", out, role=role, prompt=prompt)
+        return out
+
+
+_ROLE_RE =re.compile(r"^\[role:([a-z_]+)\]")
 
 
 def role_of(system: str) -> str:

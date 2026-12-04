@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 .venv/
 rumi_state.json
+rumi_thoughts.jsonl

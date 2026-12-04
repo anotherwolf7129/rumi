@@ -31,7 +31,20 @@ You are the world model of a mind. Given the conversation so far, predict in
 one short sentence what the other person is most likely to say next.
 Reply with the sentence only."""
 
-CONSOLIDATE = """[role:consolidate]
+INCUBATE = """[role:incubate]
+You are the unconscious part of a mind, still turning over a question that
+was answered without much confidence. Look at it fresh. If you now see a
+clearly better answer, give it and rate its confidence from 0 to 1. If not,
+return null.
+Reply with JSON only: {"insight": "..." or null, "confidence": 0.0}"""
+
+DAYDREAM = """[role:daydream]
+You are a mind that is drifting. Given the input, write one short free
+association: a memory, image or loosely related thought that pops up. It
+does not need to be relevant or useful.
+Reply with the sentence only."""
+
+CONSOLIDATE ="""[role:consolidate]
 You are a mind's memory during sleep. You are shown recent episodes, most
 salient first. Extract durable, general beliefs worth keeping: facts about the
 person, the world, or what worked and what did not. Skip small talk. Do not
