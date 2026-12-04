@@ -69,7 +69,12 @@ class OllamaBackend:
             payload["format"] = "json"
         if self.think_off:
             payload["think"] = False
-        text = self._text(_post_json(url, payload))
+        try:
+            text = self._text(_post_json(url, payload))
+        except RuntimeError as e:
+            if "HTTP 404" in str(e) and "not found" in str(e):
+                raise RuntimeError(self._missing_model_help()) from e
+            raise
         if text:
             return text
         # Reasoning models can spend the whole token budget thinking and say
@@ -87,6 +92,22 @@ class OllamaBackend:
             if text:
                 self.min_tokens = retry["options"]["num_predict"]
         return text
+
+    def installed_models(self) -> list[str]:
+        try:
+            with urllib.request.urlopen(f"{self.host}/api/tags", timeout=10) as r:
+                return [m.get("name", "") for m in json.loads(r.read().decode()).get("models", [])]
+        except Exception:
+            return []
+
+    def _missing_model_help(self) -> str:
+        have = self.installed_models()
+        if have:
+            return (
+                f"the model '{self.model}' is not downloaded. Models you have: {', '.join(have)}. "
+                f"Quit with /quit and start again with: rumi --model {have[0]}"
+            )
+        return f"the model '{self.model}' is not downloaded and you have no models yet. Run: ollama pull {self.model}"
 
     @staticmethod
     def _text(data: dict) -> str:

@@ -39,6 +39,12 @@ class MindWandering(Specialist):
         if len(older) >= 3:
             e = random.Random(ctx.episodic.clock * 7919).choice(older)
             out.append(Proposal(self.name, self.region, "wandering", f"(random memory) {e.text[:140]}", 0.08))
+        traces = ctx.traces.traces if ctx.traces is not None else []
+        if traces:
+            # an old thought, often an unconscious one, floats back up
+            rng = random.Random(ctx.episodic.clock * 104729 + len(traces))
+            t = rng.choice(traces)
+            out.append(Proposal(self.name, self.region, "wandering", f"(old {t.layer} thought, turn {t.turn}, {t.region}) {t.content[:120]}", 0.04 + 0.1 * t.strength))
         if self.daydream:
             text = backend.complete(f"Current input:\n{ctx.input}", system=prompts.DAYDREAM, max_tokens=120).strip()
             if text:

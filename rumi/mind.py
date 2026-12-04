@@ -32,7 +32,7 @@ from .brain.cerebellum import Cerebellum
 from .brain.chemistry import Chemistry
 from .brain.cingulate import Critic, Monitor
 from .brain.default_mode import MindWandering
-from .brain.hippocampus import EpisodicMemory, Recall, SleepReport, replay
+from .brain.hippocampus import EpisodicMemory, Recall, SleepReport, TraceMemory, replay
 from .brain.hypothalamus import Hypothalamus
 from .brain.locus_coeruleus import LocusCoeruleus
 from .brain.parietal import Parietal
@@ -91,6 +91,7 @@ class Mind:
         self.hypothalamus: Hypothalamus = state.get("hypothalamus") or Hypothalamus()
         self.habits: Habits = state.get("habits") or Habits()
         self.incubator: Incubator = state.get("incubator") or Incubator()
+        self.traces: TraceMemory = state.get("traces") or TraceMemory()
         self.turns: int = state.get("turns", 0)
         # regions without lasting state
         self.workspace = Workspace()
@@ -146,6 +147,7 @@ class Mind:
             stream=s,
             transcript=self._render(prior),
             exclude_ids={e.id for e in prior} | {ep.id},
+            traces=self.traces,
         )
         insights = self.incubator.take_insights()
 
@@ -230,7 +232,9 @@ class Mind:
         self.cerebellum.predict(self._render(self._dialogue(6)), self.backend, s)
         self.hypothalamus.spend(self.backend.calls, s)
         self.turns += 1
-        self._last = {"input": text, "answer": answer, "raw": raw, "reply_id": reply.id}
+        self._last = {"input": text, "answer": answer, "raw": raw, "reply_id": reply.id, "turn": self.turns}
+        s.log("hippocampus", "store traces", f"keeping all {len(s.events) + 1} thoughts from this turn as memory traces (turn {self.turns})")
+        self.traces.store(s.events, self.turns, importance=0.5 * surprise + 0.3 * (1 - conf))
         self.backend.stream = None
         return Response(answer, kind, conf, cycles, reason, surprise, list(s.events), insights)
 
@@ -252,6 +256,7 @@ class Mind:
         self.backend.stream = s
         self._background(s)
         self.backend.stream = None
+        self.traces.store(s.events, self.turns)
         return s
 
     def sleep(self) -> tuple[SleepReport, Stream]:
@@ -260,10 +265,12 @@ class Mind:
         self.backend.stream = s
         r = self._sleep(s)
         self.backend.stream = None
+        self.traces.store(s.events, self.turns)  # tonight's sleep is itself remembered, until the next one
         return r, s
 
     def _sleep(self, s: Stream) -> SleepReport:
         r = replay(self.episodic, self.semantic, self.graph, self.backend, s)
+        self.traces.prune(s)
         self.hypothalamus.rest(s)
         self.activation.levels = {}
         s.log("spreading activation", "reset", "activation cleared during sleep")
@@ -292,6 +299,9 @@ class Mind:
                 e.salience = min(1.0, e.salience + 0.5 * abs(rpe))
         verdict = "worked" if outcome >= 0.5 else "was wrong or unhelpful"
         self.episodic.encode("thought", f"My reply \"{self._last['answer'][:200]}\" {verdict}.", s, salience=0.5 + 0.5 * abs(rpe))
+        self.traces.mark(self._last["turn"], abs(rpe))
+        s.log("hippocampus", "protect traces", f"turn {self._last['turn']} mattered (error {rpe:+.2f}), its traces will fade more slowly")
+        self.traces.store(s.events, self._last["turn"])
         return rpe, s
 
     # --------------------------------------------------------------- helpers
@@ -338,6 +348,7 @@ class Mind:
         "hypothalamus": Hypothalamus,
         "habits": Habits,
         "incubator": Incubator,
+        "traces": TraceMemory,
     }
 
     def state(self) -> dict:

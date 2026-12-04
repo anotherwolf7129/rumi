@@ -140,3 +140,33 @@ def test_models_that_reject_think_get_a_bigger_budget():
         assert not b.think_off and b.min_tokens >= 1024
     finally:
         httpd.shutdown()
+
+
+def test_missing_model_lists_installed_models():
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            data = json.dumps({"error": "model 'qwen3:8b' not found"}).encode()
+            self.send_response(404)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            data = json.dumps({"models": [{"name": "gemma4:12b"}, {"name": "llama3:latest"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+
+    httpd = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        b = OllamaBackend(model="qwen3:8b", host=f"http://127.0.0.1:{httpd.server_port}")
+        with pytest.raises(RuntimeError, match=r"gemma4:12b, llama3:latest.*rumi --model gemma4:12b"):
+            b.complete("hi", system="[role:predict]")
+    finally:
+        httpd.shutdown()

@@ -12,6 +12,7 @@ Commands:
   /sleep        sleep now: replay and consolidate
   /beliefs      what rumi has come to believe
   /recall TEXT  memories cued by TEXT
+  /traces TEXT  search every stored thought (conscious and unconscious); no TEXT shows the latest
   /stats        chemistry, body state, habits, incubation
   /quit         save and exit
 """
@@ -110,6 +111,13 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  belief  {sc:.2f}  {b.text}")
                 for e, sc in mind.episodic.recall(rest):
                     print(f"  {e.kind:<7} {sc:.2f}  {e.text}")
+            elif cmd == "/traces":
+                c = mind.traces.counts()
+                print(f"  {c['total']} thought traces from {c['turns']} turns ({c['conscious']} conscious, {c['unconscious']} unconscious)")
+                hits = [(tr, tr.strength) for tr in mind.traces.traces[-15:]] if not rest else mind.traces.search(rest, k=15)
+                for tr, sc in hits:
+                    mark = "◆" if tr.layer == "conscious" else "·"
+                    print(f"  turn {tr.turn:<3} {mark} strength {tr.strength:.2f}  {tr.region} {tr.kind}: {tr.content[:110]}")
             elif cmd == "/stats":
                 h = mind.hypothalamus
                 print(f"  chemistry: {mind.chem.describe()}")
@@ -119,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  confidence bias {mind.monitor.bias:+.2f} | Brier {'n/a' if br is None else f'{br:.3f}'}")
                 print(f"  episodes {len(mind.episodic.episodes)} | beliefs {len(mind.semantic.beliefs)} | concepts {len(mind.graph.edges)}")
                 print(f"  habits {len(mind.habits.habits)} | incubating {len(mind.incubator.problems)}")
+                tc = mind.traces.counts()
+                print(f"  thought traces {tc['total']} ({tc['conscious']} conscious, {tc['unconscious']} unconscious)")
                 top = ", ".join(f"{t} {v:.2f}" for t, v in mind.activation.top(8))
                 print(f"  primed: {top or '(nothing)'}")
             else:

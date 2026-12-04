@@ -64,6 +64,34 @@ The CLI prints the stream for every turn and appends it to
 `rumi_thoughts.jsonl`. In code, `Response.thoughts` holds the entries and
 `Response.answer` holds the answer.
 
+## Thought traces (`hippocampus.py`, `TraceMemory`)
+
+Every line of the stream, conscious and unconscious, is also kept in rumi's
+memory as a trace. Traces start at different strengths:
+
+| Trace | Starting strength |
+|---|---|
+| conscious (admitted, broadcast, decisions) | 0.40 |
+| raw output of a model call | 0.20 |
+| suppressed or faded thoughts | 0.10 |
+| other background lines | 0.08 |
+
+During sleep, identical thoughts from one turn merge into one, and every
+trace is weakened, conscious ones to 75% and unconscious ones to 50%. A turn
+that mattered (surprising input, low confidence, strong feedback) is
+partly protected, so its traces fade more slowly. Anything below 0.05 is
+removed. In practice the weakest unconscious traces are gone after one
+night, while conscious traces from an important turn can last a couple of
+weeks of nights. Each night's own sleep log is stored too and is pruned the
+next night. Mind wandering sometimes brings an old trace back up, and
+`/traces` searches them.
+
+This follows the synaptic homeostasis hypothesis. Waking strengthens many
+connections, and sleep scales them all back down, which removes weak ones
+and keeps the strongest. Tononi and Cirelli (2014), "Sleep and the price of
+plasticity: from synaptic and cellular homeostasis to memory consolidation
+and integration," *Neuron* 81(1).
+
 ## Regions
 
 ### Thalamus (`thalamus.py`), partial
@@ -129,7 +157,8 @@ Sciences* 36(3).
 ### Hippocampus (`hippocampus.py`), solid
 
 The hippocampus records specific episodes quickly and replays them in sleep
-so the cortex can absorb them slowly. Important and surprising episodes are
+so the cortex can absorb them slowly. It also holds the thought traces
+described above. Important and surprising episodes are
 replayed first. Recall is cued and reconstructive.
 Sources. McClelland, McNaughton and O'Reilly (1995), "Why there are
 complementary learning systems in the hippocampus and neocortex,"

@@ -5,3 +5,4 @@ __pycache__/
 .venv/
 rumi_state.json
 rumi_thoughts.jsonl
+.rumi-model
