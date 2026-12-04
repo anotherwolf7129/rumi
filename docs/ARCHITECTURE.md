@@ -239,12 +239,14 @@ things they never consciously perceived. Weiskrantz (1986), *Blindsight*.
 
 Specialists that need language (intuition, critic, reviser, curiosity,
 prediction, consolidation, incubation, daydreaming) call a language model
-through the `Backend` interface. The rest is rumi's own code: the stream,
+through the `Backend` interface. By default that is a free open model run
+locally with Ollama. Any OpenAI-compatible server or the Anthropic API also
+works. The rest is rumi's own code: the stream,
 chemistry, appraisal, attention, gating, memory systems, spreading
 activation, habits, homeostasis and metacognition. Each language specialist
 can later be replaced by a model rumi learns itself.
 
-## Cost per turn
+## Model calls per turn
 
 | Situation | Model calls |
 |---|---|
