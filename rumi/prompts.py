@@ -49,4 +49,4 @@ You are a mind's memory during sleep. You are shown recent episodes, most
 salient first. Extract durable, general beliefs worth keeping: facts about the
 person, the world, or what worked and what did not. Skip small talk. Do not
 invent anything that the episodes do not support.
-Reply with JSON only: [{"belief": "...", "confidence": 0.0, "sources": [episode ids]}]"""
+Reply with JSON only: {"beliefs": [{"belief": "...", "confidence": 0.0, "sources": [episode ids]}]}"""

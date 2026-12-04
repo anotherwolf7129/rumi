@@ -140,6 +140,8 @@ def replay(episodic: EpisodicMemory, semantic: SemanticMemory, graph: ConceptGra
         lines = "\n".join(f"[{e.id}] ({e.kind}, salience {e.salience:.2f}) {e.text}" for e in chunk)
         data = extract_json(backend.complete(f"Episodes:\n{lines}", system=prompts.CONSOLIDATE, max_tokens=2048))
         valid = {e.id for e in chunk}
+        if isinstance(data, dict):
+            data = data.get("beliefs", [])
         if isinstance(data, list):
             for item in data:
                 if not isinstance(item, dict) or not item.get("belief"):

@@ -19,6 +19,7 @@ Commands:
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import sys
 from pathlib import Path
@@ -36,20 +37,33 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="rumi", description="A cognitive architecture modeled on the human brain.")
     ap.add_argument("--state", default="rumi_state.json", help="where rumi keeps its memory")
     ap.add_argument("--log", default="rumi_thoughts.jsonl", help="where every thought is logged")
-    ap.add_argument("--model", default=None, help="Claude model id (default: $RUMI_MODEL or claude-sonnet-5-5)")
+    ap.add_argument("--backend", choices=["ollama", "openai", "anthropic"], default=os.environ.get("RUMI_BACKEND", "ollama"),
+                    help="ollama (local, default), openai (any OpenAI-compatible server such as LM Studio), anthropic")
+    ap.add_argument("--model", default=None, help="model name (default: $RUMI_MODEL, or qwen2.5:7b for Ollama)")
+    ap.add_argument("--host", default=None, help="server address (Ollama default http://localhost:11434, openai default http://localhost:1234/v1)")
     ap.add_argument("--quiet", action="store_true", help="hide the thought stream (it is still logged)")
     ap.add_argument("--prompts", action="store_true", help="show the full prompt behind each model call")
     ap.add_argument("--daydream", action="store_true", help="let the default mode network daydream (one extra call per turn)")
     ap.add_argument("--no-predict", action="store_true", help="turn off the cerebellum's predictions (one fewer call per turn)")
     args = ap.parse_args(argv)
 
-    from .backends import AnthropicBackend
+    from .backends import AnthropicBackend, OllamaBackend, OpenAICompatibleBackend
 
-    mind = Mind.load(args.state, AnthropicBackend(model=args.model), daydream=args.daydream)
+    if args.backend == "ollama":
+        backend = OllamaBackend(model=args.model, host=args.host)
+        where = f"Ollama model {backend.model} at {backend.host}"
+    elif args.backend == "openai":
+        backend = OpenAICompatibleBackend(model=args.model, base_url=args.host)
+        where = f"model {backend.model} at {backend.base_url}"
+    else:
+        backend = AnthropicBackend(model=args.model)
+        where = f"Anthropic model {backend.model}"
+
+    mind = Mind.load(args.state, backend, daydream=args.daydream)
     mind.cerebellum.enabled = not args.no_predict
     log = Path(args.log)
     show, prompts = not args.quiet, args.prompts
-    print("rumi is awake. ◆ = conscious, · = unconscious. /help for commands.")
+    print(f"rumi is awake, thinking with {where}. ◆ = conscious, · = unconscious. /help for commands.")
 
     def dump(stream: Stream, label: str) -> None:
         _log(log, label, {"thoughts": stream.to_list()})
@@ -112,7 +126,11 @@ def main(argv: list[str] | None = None) -> int:
             mind.save(args.state)
             continue
 
-        r = mind.step(line)
+        try:
+            r = mind.step(line)
+        except RuntimeError as e:
+            print(f"\n(could not think: {e})")
+            continue
         _log(log, "turn", {"input": line, "answer": r.answer, "kind": r.kind, "confidence": r.confidence,
                            "thoughts": [t.__dict__ for t in r.thoughts]})
         if show:

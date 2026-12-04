@@ -20,11 +20,41 @@ research behind it, and how solid each mapping is.
 
 ## Quick start
 
+rumi runs on a free open model on your own computer through
+[Ollama](https://ollama.com). No API key, no cost, nothing leaves your
+machine.
+
 ```bash
-pip install -e '.[anthropic]'
-export ANTHROPIC_API_KEY=...
+# 1. install Ollama from https://ollama.com and open it, then get a model
+ollama pull qwen2.5:7b
+
+# 2. install rumi
+git clone https://github.com/anotherwolf7129/rumi.git && cd rumi
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e '.[dev]'
+
+# 3. talk to it
 rumi
 ```
+
+Which model to pull depends on your memory:
+
+| Your RAM | Model | Command |
+|---|---|---|
+| 8 GB | qwen2.5:3b | `rumi --model qwen2.5:3b` |
+| 16 GB | qwen2.5:7b (default) | `rumi` |
+| 32 GB or more | qwen2.5:14b | `rumi --model qwen2.5:14b` |
+
+Bigger models think better. The architecture is the same whichever model
+you use, so a small model gives rumi cruder intuition and criticism but the
+same brain.
+
+Other ways to run it:
+
+- **LM Studio, llama.cpp or another OpenAI-compatible server:**
+  `rumi --backend openai --host http://localhost:1234/v1 --model NAME`
+- **Claude API:** `pip install -e '.[anthropic]'`, set `ANTHROPIC_API_KEY`,
+  then `rumi --backend anthropic`
 
 Each turn prints the full thought stream, a summary line, then the answer:
 
@@ -60,16 +90,17 @@ rumi> One leading view links dreaming to memory replay, but it is still debated.
 | `/stats` | chemistry, energy, stress, habits, incubation, primed concepts |
 | `/quit` | save and exit |
 
-Options: `--quiet`, `--prompts`, `--daydream` (the default mode network
-also free-associates, one extra call per turn), `--no-predict`, `--model`,
+Options: `--backend`, `--model`, `--host`, `--quiet`, `--prompts`,
+`--daydream` (the default mode network also free-associates, one extra call
+per turn), `--no-predict`,
 `--state rumi_state.json`, `--log rumi_thoughts.jsonl`.
 
 ## Use it in code
 
 ```python
-from rumi import Mind, AnthropicBackend
+from rumi import Mind, OllamaBackend
 
-mind = Mind(AnthropicBackend())
+mind = Mind(OllamaBackend(model="qwen2.5:7b"))
 r = mind.step("Why do we dream?")
 print(r.answer)             # the answer alone
 print(r.thought_stream())   # every thought, conscious and unconscious
@@ -107,7 +138,7 @@ rumi/
     spreading.py       spreading activation and priming
     incubation.py      background problem solving, insights
     habits.py          automatic responses
-  backends.py          language model interface (swappable)
+  backends.py          model interface: Ollama, OpenAI-compatible, Anthropic
 tests/                 offline tests with a scripted backend
 ```
 

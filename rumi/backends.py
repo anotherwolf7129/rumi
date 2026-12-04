@@ -10,12 +10,81 @@ from __future__ import annotations
 import json
 import os
 import re
+import urllib.error
+import urllib.request
 from typing import Any, Callable, Protocol
 
 
 class Backend(Protocol):
     def complete(self, prompt: str, *, system: str = "", max_tokens: int = 1024) -> str:
         ...
+
+
+# Roles whose replies must be JSON. Local servers can be asked to enforce that.
+JSON_ROLES = {"intuition", "critic", "reviser", "curiosity", "incubate", "consolidate"}
+_THINK = re.compile(r"<think>.*?</think>", re.S)
+
+
+def _post_json(url: str, payload: dict, headers: dict | None = None, timeout: float = 300) -> dict:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", **(headers or {})},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        body = e.read().decode(errors="replace")[:500]
+        raise RuntimeError(f"{url} returned HTTP {e.code}: {body}") from e
+    except urllib.error.URLError as e:
+        raise RuntimeError(
+            f"Could not reach {url} ({e.reason}). Is the model server running? For Ollama, open the Ollama app or run `ollama serve`."
+        ) from e
+
+
+class OllamaBackend:
+    """Runs an open model locally through Ollama (https://ollama.com). Free, no API key."""
+
+    def __init__(self, model: str | None = None, host: str | None = None):
+        self.model = model or os.environ.get("RUMI_MODEL", "qwen2.5:7b")
+        self.host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
+        if not self.host.startswith("http"):
+            self.host = "http://" + self.host
+
+    def complete(self, prompt: str, *, system: str = "", max_tokens: int = 1024) -> str:
+        messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "options": {"num_predict": max_tokens},
+        }
+        if role_of(system) in JSON_ROLES:
+            payload["format"] = "json"
+        data = _post_json(f"{self.host}/api/chat", payload)
+        return _THINK.sub("", data.get("message", {}).get("content", "")).strip()
+
+
+class OpenAICompatibleBackend:
+    """Any server that speaks the OpenAI chat format: LM Studio, llama.cpp, vLLM, Ollama's /v1, and others."""
+
+    def __init__(self, model: str | None = None, base_url: str | None = None, api_key: str | None = None):
+        self.model = model or os.environ.get("RUMI_MODEL", "local-model")
+        self.base_url = (base_url or os.environ.get("RUMI_BASE_URL", "http://localhost:1234/v1")).rstrip("/")
+        self.api_key = api_key or os.environ.get("RUMI_API_KEY", "")
+
+    def complete(self, prompt: str, *, system: str = "", max_tokens: int = 1024) -> str:
+        messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        data = _post_json(
+            f"{self.base_url}/chat/completions",
+            {"model": self.model, "messages": messages, "max_tokens": max_tokens},
+            headers,
+        )
+        choices = data.get("choices") or [{}]
+        return _THINK.sub("", (choices[0].get("message") or {}).get("content") or "").strip()
 
 
 class AnthropicBackend:
