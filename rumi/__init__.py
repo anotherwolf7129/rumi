@@ -8,4 +8,4 @@ from .backends import Backend, AnthropicBackend, OllamaBackend, OpenAICompatible
 from .stream import Stream, Thought
 
 __all__ = ["Mind", "Response", "Backend", "AnthropicBackend", "OllamaBackend", "OpenAICompatibleBackend", "ScriptedBackend", "Stream", "Thought"]
-__version__ = "0.2.0"
+__version__ = "0.2.1"

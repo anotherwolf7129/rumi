@@ -33,7 +33,8 @@ def _stem(w: str) -> str:
 
 
 def embed(text: str) -> Vector:
-    words = [_stem(w) for w in _WORD.findall(text.lower()) if w not in _STOP]
+    # drop stopwords and stray single letters, like the "s" left from "what's"
+    words = [_stem(w) for w in _WORD.findall(text.lower()) if w not in _STOP and (len(w) > 1 or not w.isascii())]
     if not words:
         return {}
     counts = Counter(words)

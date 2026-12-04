@@ -310,3 +310,25 @@ def test_semantic_weaken_drops_dead_beliefs():
     bl = sm.upsert("the sky is green", 0.3)
     sm.weaken(bl.id, 0.3)
     assert not sm.beliefs
+
+
+# ---- fixes from the first real run --------------------------------------
+
+def test_answers_are_not_penalized_for_sharing_no_words_with_the_question():
+    def handler(role, prompt, system):
+        if role == "intuition":
+            return json.dumps({"answer": "Seoul", "confidence": 1.0})
+        if role == "critic":
+            return json.dumps({"flaw": None, "severity": 0})
+        return "ok"
+
+    r = Mind(ScriptedBackend(handler)).step("what's the capital of Korea")
+    att = next(t for t in r.thoughts if t.kind == "attention" and "Seoul" in t.content)
+    assert att.data["after"] >= att.data["before"] - 0.01
+    assert "response to input" in att.content
+
+
+def test_contractions_do_not_leave_stray_letters():
+    from rumi.vectors import embed
+    assert "s" not in embed("what's the capital of Korea")
+    assert set(embed("what's the capital of Korea")) == {"capital", "korea"}
